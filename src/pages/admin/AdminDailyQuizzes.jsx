@@ -142,7 +142,10 @@ export default function AdminDailyQuizzes() {
         is_read: false
       }))
 
-      await supabase.from('notifications').insert(notifs)
+      // Insert in chunks of 500 to avoid payload limits
+      for (let i = 0; i < notifs.length; i += 500) {
+        await supabase.from('notifications').insert(notifs.slice(i, i + 500))
+      }
     } catch (err) {
       console.error("Notification Error:", err)
     }
@@ -152,19 +155,22 @@ export default function AdminDailyQuizzes() {
   // --- Quiz CRUD ---
   const saveQuizMetadata = async (e) => {
     if (e) e.preventDefault()
+    if (loading) return
     setLoading(true)
-    
+
     try {
+      const uzNow = new Date(Date.now() + 5 * 60 * 60 * 1000)
+      const today = uzNow.toISOString().split('T')[0]
+
       if (selQuiz) {
-        // Update existing
+        const wasActive = Boolean(selQuiz.is_active)
         const { error } = await supabase.from('daily_quizzes')
           .update({ ...quizForm, questions }).eq('id', selQuiz.id)
-        
+
         if (error) throw error
 
-        if (quizForm.is_active) {
-          // If today's quiz is activated → deactivate only past-date quizzes
-          const today = new Date().toISOString().split('T')[0]
+        // Only broadcast when transitioning from inactive -> active (prevents spam on typo edits!)
+        if (quizForm.is_active && !wasActive) {
           if (quizForm.quiz_date === today) {
             await supabase
               .from('daily_quizzes')
@@ -174,18 +180,16 @@ export default function AdminDailyQuizzes() {
           }
           await broadcastDailyNotification(quizForm.title)
         }
-        
+
+        setSelQuiz({ ...selQuiz, ...quizForm, questions })
         toast.success("Muvaffaqiyatli saqlandi")
       } else {
-        // Create new
         const { data, error } = await supabase.from('daily_quizzes')
           .insert([{ ...quizForm, questions }]).select()
-        
+
         if (error) throw error
 
         if (quizForm.is_active) {
-          // If today's quiz is activated → deactivate only past-date quizzes
-          const today = new Date().toISOString().split('T')[0]
           if (quizForm.quiz_date === today) {
             await supabase
               .from('daily_quizzes')
@@ -195,7 +199,7 @@ export default function AdminDailyQuizzes() {
           }
           await broadcastDailyNotification(quizForm.title)
         }
-        
+
         toast.success("Yangi test yaratildi")
         setSelQuiz(data[0])
       }

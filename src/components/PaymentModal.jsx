@@ -13,28 +13,31 @@ export default function PaymentModal({ pkg, onClose }) {
   const { user } = useAuth()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [copied, setCopied] = useState(false)
-  const [mounted, setMounted] = useState(false)
 
   const IconComp = PACKAGE_ICONS[pkg?.id] || Zap
-  const CARD_NUMBER = "5614 6821 1025 0620" 
+  const CARD_NUMBER = "5614 6821 1025 0620"
   const CARD_NAME = "Bobur Tursunaxmedov"
   const ADMIN_TG = "@Bobur_mentor"
   const ADMIN_PHONE = "+998888787969"
 
   useEffect(() => {
-    setMounted(true)
-    // Lock body scroll when modal is open
+    if (!pkg) return
     document.body.style.overflow = 'hidden'
     return () => {
       document.body.style.overflow = ''
     }
-  }, [])
+  }, [pkg])
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(CARD_NUMBER.replace(/\s/g, ''))
-    setCopied(true)
-    toast.success("Karta raqami nusxalandi!")
-    setTimeout(() => setCopied(false), 2000)
+  const handleCopy = async () => {
+    const cleanNum = CARD_NUMBER.replace(/\s/g, '')
+    try {
+      await navigator.clipboard.writeText(cleanNum)
+      setCopied(true)
+      toast.success('Karta raqami nusxalandi!')
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      toast.info(`Karta raqami: ${CARD_NUMBER}`)
+    }
   }
 
   const handleSubmit = async (e) => {
@@ -71,8 +74,6 @@ export default function PaymentModal({ pkg, onClose }) {
       setIsSubmitting(false)
     }
   }
-
-  if (!mounted) return null
 
   return createPortal(
     <AnimatePresence>
@@ -160,7 +161,7 @@ export default function PaymentModal({ pkg, onClose }) {
                     <p style={{ margin: '0 0 16px', fontSize: '0.75rem', fontWeight: 500, letterSpacing: '0.05em', color: '#94A3B8', textTransform: 'uppercase' }}>Bank Kartasi</p>
                     
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-                      <p className="outfit-font" style={{ margin: 0, fontSize: '1.375rem', fontWeight: 800, letterSpacing: '0.05em' }}>{CARD_NUMBER}</p>
+                      <p className="outfit-font" style={{ margin: 0, fontSize: '1.375rem', fontWeight: 800, letterSpacing: '0.05em', color: '#FFFFFF' }}>{CARD_NUMBER}</p>
                       <button 
                         onClick={handleCopy}
                         style={{ background: 'rgba(255,255,255,0.1)', border: 'none', borderRadius: 10, padding: 8, cursor: 'pointer', color: 'white', transition: 'all 0.2s' }}
@@ -204,7 +205,7 @@ export default function PaymentModal({ pkg, onClose }) {
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.2)', padding: '12px 16px', borderRadius: 14, marginTop: 24 }}>
                   <AlertCircle size={18} color="#D97706" style={{ marginTop: 2, flexShrink: 0 }} />
                   <p style={{ margin: 0, fontSize: '0.8125rem', color: '#B45309', fontWeight: 500, lineHeight: 1.5 }}>
-                    Siz kvitansiyani yuborib pastdagi tugmani bosganingizdan keyin admin sizaning so'rovingizni tekshirib tasdiqlaydi. Yolg'on so'rov bermang.
+                    Siz kvitansiyani yuborib pastdagi tugmani bosganingizdan keyin admin sizning so'rovingizni tekshirib tasdiqlaydi. Yolg'on so'rov bermang.
                   </p>
                 </div>
 

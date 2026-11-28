@@ -10,7 +10,6 @@ import { useTelegram } from '../context/TelegramProvider'
 import { supabase } from '../lib/supabase'
 import { useQuery } from '@tanstack/react-query'
 import { Coins, Lock, Play, ChevronDown, BookOpen, CheckCircle2, Flame, Search, AlertCircle, MessageCircle, ArrowRight, Gift, Bell, X, Target, Info, Sparkles, GraduationCap, HelpCircle } from 'lucide-react'
-import { toast } from 'sonner'
 import { useUnreadNotifications } from '../context/useUnreadNotifications'
 import { useStreak } from '../hooks/useStreak'
 
@@ -21,59 +20,14 @@ import { useStreak } from '../hooks/useStreak'
 
 
 
-function CourseCard({ course, index, onNavigate }) {
-  const { user } = useAuth()
-  const glowClass = '' // Standardized look for all cards as requested
-
-  const [commentCount, setCommentCount] = useState(0)
-  const [commentAvatars, setCommentAvatars] = useState([])
-  const [progressPct, setProgressPct] = useState(0)
-
-  useEffect(() => {
-    async function fetchCourseStats() {
-      // Fetch comment count and latest 3 avatars
-      const { data: commentsData, count: cCount } = await supabase
-        .from('comments')
-        .select('id, profiles(avatar_url)', { count: 'exact' })
-        .eq('course_id', course.id)
-        .order('created_at', { ascending: false })
-        .limit(3)
-
-      if (cCount !== null) setCommentCount(cCount)
-      if (commentsData) {
-        setCommentAvatars(commentsData.map(c => c.profiles?.avatar_url).filter(Boolean))
-      }
-
-      // Fetch Progress
-      if (user) {
-        const { data: lessonsData } = await supabase
-          .from('lessons')
-          .select('id')
-          .eq('course_id', course.id)
-          .eq('is_published', true)
-
-        if (lessonsData && lessonsData.length > 0) {
-          const lessonIds = lessonsData.map(l => l.id)
-          const { count: pCount } = await supabase
-            .from('lesson_progress')
-            .select('*', { count: 'exact', head: true })
-            .in('lesson_id', lessonIds)
-            .eq('user_id', user.id)
-            .eq('is_completed', true)
-
-          if (pCount) {
-            const pct = Math.round((pCount / lessonIds.length) * 100)
-            setProgressPct(pct > 100 ? 100 : pct)
-          }
-        }
-      }
-    }
-    fetchCourseStats()
-  }, [course.id, user])
+function CourseCard({ course, stats, onNavigate }) {
+  const commentCount = stats?.commentCount || 0
+  const commentAvatars = stats?.commentAvatars || []
+  const progressPct = stats?.progressPct || 0
 
   return (
     <motion.button
-      className={`glass-card-premium card-glow-hover ${glowClass}`}
+      className="glass-card-premium card-glow-hover"
       whileTap={{ scale: 0.96 }}
       whileHover={{ y: -4 }}
       transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
@@ -167,8 +121,7 @@ function CourseCard({ course, index, onNavigate }) {
 // Main Dashboard Page
 // ─────────────────────────────────────────────────────
 export default function DashboardPage() {
-  const { user, profile, setProfile } = useAuth()
-  const { isTelegram } = useTelegram()
+  const { user, profile } = useAuth()
   const navigate = useNavigate()
   const [searchTerm, setSearchTerm] = useState('')
   const [isSearchOpen, setIsSearchOpen] = useState(false)
@@ -177,36 +130,92 @@ export default function DashboardPage() {
   const [dbNotifications, setDbNotifications] = useState([])
   const unreadCount = useUnreadNotifications()
 
-  // Use React Query for courses
-  const { data: courses = [], isLoading: loading } = useQuery({
-    queryKey: ['courses'],
+  // Batched React Query for courses + comments + lessons + progress (eliminates N+1 waterfall!)
+  const { data: coursesBundle = { courses: [], statsMap: {} }, isLoading: loading } = useQuery({
+    queryKey: ['dashboard-courses', user?.id],
     queryFn: async () => {
-      const { data, error } = await supabase
+      const { data: coursesList, error } = await supabase
         .from('courses')
         .select('*')
         .eq('is_published', true)
         .order('created_at', { ascending: true })
       if (error) throw error
-      return data || []
+      const list = coursesList || []
+      if (list.length === 0) return { courses: [], statsMap: {} }
+
+      const courseIds = list.map((c) => c.id)
+      const [commentsRes, lessonsRes, progressRes] = await Promise.all([
+        supabase
+          .from('comments')
+          .select('course_id, profiles(avatar_url)')
+          .in('course_id', courseIds)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('lessons')
+          .select('id, course_id')
+          .in('course_id', courseIds)
+          .eq('is_published', true),
+        user?.id
+          ? supabase
+              .from('lesson_progress')
+              .select('lesson_id')
+              .eq('user_id', user.id)
+              .eq('is_completed', true)
+          : Promise.resolve({ data: [] }),
+      ])
+
+      const completedSet = new Set((progressRes.data || []).map((p) => p.lesson_id))
+      const lessonsByCourse = {}
+      ;(lessonsRes.data || []).forEach((l) => {
+        if (!lessonsByCourse[l.course_id]) lessonsByCourse[l.course_id] = []
+        lessonsByCourse[l.course_id].push(l.id)
+      })
+
+      const commentsByCourse = {}
+      ;(commentsRes.data || []).forEach((c) => {
+        if (!commentsByCourse[c.course_id]) {
+          commentsByCourse[c.course_id] = { count: 0, avatars: [] }
+        }
+        commentsByCourse[c.course_id].count += 1
+        const url = c.profiles?.avatar_url
+        if (url && commentsByCourse[c.course_id].avatars.length < 3) {
+          commentsByCourse[c.course_id].avatars.push(url)
+        }
+      })
+
+      const statsMap = {}
+      list.forEach((c) => {
+        const cLessons = lessonsByCourse[c.id] || []
+        const doneCount = cLessons.filter((lid) => completedSet.has(lid)).length
+        const pct = cLessons.length > 0 ? Math.min(100, Math.round((doneCount / cLessons.length) * 100)) : 0
+        statsMap[c.id] = {
+          commentCount: commentsByCourse[c.id]?.count || 0,
+          commentAvatars: commentsByCourse[c.id]?.avatars || [],
+          progressPct: pct,
+        }
+      })
+
+      return { courses: list, statsMap }
     }
   })
+
+  const courses = coursesBundle.courses
+  const courseStatsMap = coursesBundle.statsMap
 
   // Fetch Daily Quiz for banner
   const { data: dailyData } = useQuery({
     queryKey: ['dashboard-daily-quiz', user?.id],
     queryFn: async () => {
-      const d = new Date()
-      const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-      const { data: qData, error: qErr } = await supabase.from('daily_quizzes').select('*').eq('is_active', true).order('quiz_date', { ascending: false }).limit(1)
+      const { data: qData } = await supabase.from('daily_quizzes').select('*').eq('is_active', true).order('quiz_date', { ascending: false }).limit(1)
       const quiz = qData?.[0] || null
-      let attempt = null;
+      let attempt = null
       if (user && quiz) {
         const { data: attData } = await supabase.from('daily_quiz_attempts').select('id, score, total_questions').eq('user_id', user.id).eq('daily_quiz_id', quiz.id).limit(1)
         attempt = attData?.[0] || null
       }
       return { quiz, attempt }
     },
-    staleTime: 0
+    staleTime: 1000 * 60,
   })
 
   useEffect(() => {
@@ -232,7 +241,6 @@ export default function DashboardPage() {
   const xp = profile?.rating_score ?? 0
   const name = profile?.full_name || user?.user_metadata?.name || user?.email?.split('@')[0] || 'O\'quvchi'
   const firstName = name.split(' ')[0]
-  const streak = profile?.streak_count ?? 0
 
   const filtered = courses.filter(c =>
     c.title.toLowerCase().includes(searchTerm.toLowerCase())
@@ -628,9 +636,9 @@ export default function DashboardPage() {
                     {searchTerm ? `"${searchTerm}" so'rovi bo'yicha hech qanday dars topilmadi.` : "Tez orada yangi darslar qo'shiladi."}
                   </p>
                 </div>
-              ) : filtered.map((course, i) => (
+              ) : filtered.map((course) => (
                 <div key={course.id} style={{ height: '100%' }}>
-                  <CourseCard course={course} index={i} userCoins={coins} onNavigate={navigate} />
+                  <CourseCard course={course} stats={courseStatsMap[course.id]} onNavigate={navigate} />
                 </div>
               ))}
             </div>

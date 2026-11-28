@@ -12,7 +12,7 @@ export default function NotificationListener() {
 
     // Subscribe to INSERT events on public.notifications
     const channel = supabase
-      .channel('public:notifications')
+      .channel(`notifications:${user.id}`)
       .on(
         'postgres_changes',
         {

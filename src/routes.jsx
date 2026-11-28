@@ -2,9 +2,10 @@
 // Clean route map — two zones, no legacy bloat.
 
 import { Routes, Route, useLocation, Navigate } from 'react-router-dom'
-import { AnimatePresence, LazyMotion, domAnimation, m } from 'framer-motion'
+import { AnimatePresence, LazyMotion, domMax, m } from 'framer-motion'
 import { Suspense, lazy } from 'react'
 import PageSkeleton from './components/ui/PageSkeleton'
+import ErrorBoundary from './components/ui/ErrorBoundary'
 import AdminProtectedRoute from './components/auth/AdminProtectedRoute'
 
 // ── Public pages ──────────────────────────────────────
@@ -60,10 +61,11 @@ export default function AppRoutes() {
   const location = useLocation()
 
   return (
-    <LazyMotion features={domAnimation} strict>
-      <AnimatePresence mode="wait">
-        <Suspense fallback={<PageSkeleton />}>
-          <Routes location={location} key={location.pathname.startsWith('/admin') ? 'admin' : location.pathname}>
+    <LazyMotion features={domMax}>
+      <ErrorBoundary>
+        <AnimatePresence mode="wait">
+          <Suspense fallback={<PageSkeleton />}>
+            <Routes location={location} key={location.pathname.startsWith('/admin') ? 'admin' : location.pathname}>
 
           {/* ── Public ── */}
           <Route path="/" element={<PW><LandingPage /></PW>} />
@@ -102,9 +104,10 @@ export default function AppRoutes() {
 
           {/* ── 404 ── */}
           <Route path="*" element={<PW><NotFoundPage /></PW>} />
-          </Routes>
-        </Suspense>
-      </AnimatePresence>
+            </Routes>
+          </Suspense>
+        </AnimatePresence>
+      </ErrorBoundary>
     </LazyMotion>
   )
 }

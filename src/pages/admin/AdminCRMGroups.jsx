@@ -20,29 +20,30 @@ const STATUS_COLORS = {
 }
 
 function Modal({ open, onClose, children }) {
-  if (!open) return null
   return (
     <AnimatePresence>
-      <motion.div
-        className="admin-modal-overlay"
-        key="backdrop"
-        initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-        onClick={onClose}
-        style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}
-      >
+      {open && (
         <motion.div
-          className="admin-modal-content"
-          key="modal"
-          initial={{ opacity: 0, scale: 0.95, y: 20 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-          onClick={e => e.stopPropagation()}
-          style={{ background: '#1E293B', padding: 'clamp(20px, 5vw, 36px)', width: '100%', maxWidth: 520, border: '1px solid rgba(255,255,255,0.08)' }}
+          className="admin-modal-overlay"
+          key="backdrop"
+          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+          onClick={onClose}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}
         >
-          {children}
+          <motion.div
+            className="admin-modal-content"
+            key="modal"
+            initial={{ opacity: 0, scale: 0.95, y: 20 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 20 }}
+            transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+            onClick={e => e.stopPropagation()}
+            style={{ background: '#1E293B', padding: 'clamp(20px, 5vw, 36px)', width: '100%', maxWidth: 520, border: '1px solid rgba(255,255,255,0.08)' }}
+          >
+            {children}
+          </motion.div>
         </motion.div>
-      </motion.div>
+      )}
     </AnimatePresence>
   )
 }
@@ -62,8 +63,6 @@ export default function AdminCRMGroups() {
     name: '', description: '', schedule_days: [], start_time: '', end_time: ''
   })
 
-  useEffect(() => { fetchGroups() }, [])
-
   async function fetchGroups() {
     setLoading(true)
     const { data, error } = await supabase
@@ -75,6 +74,8 @@ export default function AdminCRMGroups() {
     else setGroups(data || [])
     setLoading(false)
   }
+
+  useEffect(() => { fetchGroups() }, [])
 
   function openCreate() {
     setEditTarget(null)
@@ -114,14 +115,13 @@ export default function AdminCRMGroups() {
       schedule_days: form.schedule_days,
       start_time: form.start_time || null,
       end_time: form.end_time || null,
-      created_by: user?.id,
     }
 
     let error
     if (editTarget) {
       ;({ error } = await supabase.from('crm_groups').update(payload).eq('id', editTarget.id))
     } else {
-      ;({ error } = await supabase.from('crm_groups').insert(payload))
+      ;({ error } = await supabase.from('crm_groups').insert({ ...payload, created_by: user?.id }))
     }
 
     if (error) {
@@ -171,7 +171,7 @@ export default function AdminCRMGroups() {
 
       {/* Groups Grid */}
       {loading ? (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 24 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: 24 }}>
           {[1,2,3].map(i => (
             <div key={i} style={{ background: '#1E293B', borderRadius: 24, padding: 28, border: '1px solid rgba(255,255,255,0.05)', height: 200 }}>
               <div className="skeleton-loader" style={{ height: 20, width: '60%', borderRadius: 8, marginBottom: 12, background: '#334155' }} />
@@ -193,7 +193,7 @@ export default function AdminCRMGroups() {
           </button>
         </motion.div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 24 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: 24 }}>
           {groups.map((g, i) => {
             const sc = g.is_active ? STATUS_COLORS.active : STATUS_COLORS.inactive
             const studentCount = g.crm_students?.[0]?.count ?? 0

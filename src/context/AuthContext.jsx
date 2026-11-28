@@ -1,8 +1,8 @@
 // src/context/AuthContext.jsx
 // Single source of truth for authentication state.
-// Supports: email/password, Google OAuth, and Telegram Mini App auto-login.
+// Supports: email/password, Google OAuth, and verified Telegram Mini App auto-login.
 
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 
 const AuthContext = createContext(null)
@@ -12,72 +12,104 @@ export function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(true)
+  const fetchingProfileForRef = useRef(null)
 
-  const fetchProfile = async (userObj) => {
+  const fetchProfile = useCallback(async (userObj) => {
     if (!userObj?.id) return
-    const { data, error } = await supabase.from('profiles').select('*').eq('id', userObj.id).single()
-    
-    if (data) {
-      setProfile(data)
-    } else if (error && error.code === 'PGRST116') {
-      // Profile doesn't exist (Email/Google login without DB trigger)
-      // We must create it manually so that streak calculation can start
-      const email = userObj.email || ''
-      const metaName = userObj.user_metadata?.full_name || userObj.user_metadata?.name || ''
-      const fullName = metaName || email.split('@')[0] || 'O\'quvchi'
-      const avatarUrl = userObj.user_metadata?.avatar_url || userObj.user_metadata?.picture || null
-      
-      const { data: newProfile } = await supabase.from('profiles').upsert({
-        id: userObj.id,
-        full_name: fullName,
-        avatar_url: avatarUrl,
-        updated_at: new Date().toISOString()
-      }, { onConflict: 'id' }).select().single()
-      
-      if (newProfile) setProfile(newProfile)
+    if (fetchingProfileForRef.current === userObj.id) return
+    fetchingProfileForRef.current = userObj.id
+
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', userObj.id)
+        .single()
+
+      if (data) {
+        setProfile(data)
+      } else if (error && error.code === 'PGRST116') {
+        const email = userObj.email || ''
+        const metaName = userObj.user_metadata?.full_name || userObj.user_metadata?.name || ''
+        const fullName = metaName || email.split('@')[0] || "O'quvchi"
+        const avatarUrl = userObj.user_metadata?.avatar_url || userObj.user_metadata?.picture || null
+
+        const { data: newProfile } = await supabase
+          .from('profiles')
+          .upsert({
+            id: userObj.id,
+            full_name: fullName,
+            avatar_url: avatarUrl,
+            updated_at: new Date().toISOString(),
+          }, { onConflict: 'id' })
+          .select()
+          .single()
+
+        if (newProfile) setProfile(newProfile)
+      }
+    } catch (err) {
+      console.error('fetchProfile error:', err)
+    } finally {
+      fetchingProfileForRef.current = null
     }
-  }
+  }, [])
 
   useEffect(() => {
-    // 1. Get current session on mount
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session)
-      setUser(session?.user ?? null)
-      if (session?.user) {
-        fetchProfile(session.user).finally(() => setLoading(false))
+    let isMounted = true
+
+    const handleSession = async (nextSession) => {
+      if (!isMounted) return
+      setSession(nextSession)
+      setUser(nextSession?.user ?? null)
+      if (nextSession?.user) {
+        await fetchProfile(nextSession.user)
       } else {
         setProfile(null)
-        setLoading(false)
       }
-    })
+      if (isMounted) setLoading(false)
+    }
 
-    // 2. Subscribe to auth state changes
+    // Rely on onAuthStateChange (emits INITIAL_SESSION immediately in Supabase JS v2)
+    // with a safe getSession() fallback only if needed.
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
-        setSession(session)
-        setUser(session?.user ?? null)
-        if (session?.user) {
-          fetchProfile(session.user).finally(() => setLoading(false))
-        } else {
-          setProfile(null)
-          setLoading(false)
-        }
+      (_event, nextSession) => {
+        handleSession(nextSession)
       }
     )
 
-    return () => subscription.unsubscribe()
-  }, [])
+    // Safety net: ensure loading never hangs permanently if network stalls
+    supabase.auth.getSession()
+      .then(({ data: { session: initialSession } }) => {
+        if (isMounted && loading) {
+          handleSession(initialSession)
+        }
+      })
+      .catch((err) => {
+        console.error('getSession error:', err)
+        if (isMounted) setLoading(false)
+      })
 
-  // 3. Real-time subscription to profile changes (for instant coin updates)
+    return () => {
+      isMounted = false
+      subscription.unsubscribe()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetchProfile])
+
+  // Real-time subscription to profile changes (scoped by user.id, UPDATE only)
   useEffect(() => {
-    if (!user) return
+    const userId = user?.id
+    if (!userId) return
 
-    const channel = supabase.channel('profile-updates')
+    const channel = supabase
+      .channel(`profile-updates:${userId}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'profiles', filter: `id=eq.${user.id}` },
+        { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${userId}` },
         (payload) => {
-          setProfile(payload.new)
+          if (payload.new?.id) {
+            setProfile(payload.new)
+          }
         }
       )
       .subscribe()
@@ -85,13 +117,36 @@ export function AuthProvider({ children }) {
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [user])
+  }, [user?.id])
+
+  // Helper to process referral code
+  const processReferral = useCallback(async () => {
+    try {
+      let refCode = new URLSearchParams(window.location.search).get('ref')
+      if (!refCode) {
+        const tgParam = window?.Telegram?.WebApp?.initDataUnsafe?.start_param
+        if (tgParam && tgParam.startsWith('ref_')) {
+          refCode = tgParam.replace('ref_', '')
+        }
+      }
+
+      if (refCode && refCode.length === 36) {
+        const { error } = await supabase.rpc('handle_referral', { p_referred_by_id: refCode })
+        if (error) console.error('Referral error:', error)
+      }
+    } catch (err) {
+      console.error('Referral processing error:', err)
+    }
+  }, [])
 
   // ── Standard auth ──────────────────────────────────────────────
   const signUp = async ({ email, password, fullName }) => {
-    const { data, error } = await supabase.auth.signUp({ email, password })
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { full_name: fullName || '' } },
+    })
     if (data?.user) {
-      // Immediately save the full name to the profile
       if (fullName) {
         await supabase.from('profiles').upsert({
           id: data.user.id,
@@ -99,8 +154,7 @@ export function AuthProvider({ children }) {
           updated_at: new Date().toISOString(),
         }, { onConflict: 'id' })
       }
-      // Need a bit of delay since trigger handles profile creation
-      setTimeout(() => processReferral(), 2000)
+      setTimeout(() => processReferral(), 1500)
     }
     return { data, error }
   }
@@ -122,89 +176,45 @@ export function AuthProvider({ children }) {
     await supabase.auth.signOut()
   }
 
-  // ── Telegram Mini App auto-login ───────────────────────────────
-  // Strategy: try signIn → if fails (new user) → signUp
-  // Email format: tg_{telegram_id}@tgapp.io
-  // Password: tg_{telegram_id}_tma (deterministic, never shown to user)
-  const signInWithTelegram = async (tgUser) => {
-    if (!tgUser?.id) return { error: 'No Telegram user' }
-
-    const email    = `tg_${tgUser.id}@tgapp.io`
-    const password = `tg_${tgUser.id}_tma_secret`
-    const fullName = [tgUser.firstName, tgUser.lastName].filter(Boolean).join(' ') || tgUser.username || 'Telegram User'
-
-    // 1. Try to sign in (existing user — no email confirmation needed)
-    const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
-      email, password,
-    })
-
-    if (!signInError && signInData?.user) {
-      // Set flag for future auto-logins
-      localStorage.setItem('bma_tg_autologin', 'true')
-      
-      // Update profile with latest Telegram data
-      await supabase.from('profiles').upsert({
-        id:          signInData.user.id,
-        full_name:   fullName,
-        avatar_url:  tgUser.photoUrl || null,
-        telegram_id: String(tgUser.id),
-        updated_at:  new Date().toISOString(),
-      }, { onConflict: 'id' })
-      return { data: signInData, error: null }
+  // ── Verified Telegram Mini App auto-login ──────────────────────
+  // Sends raw signed initData to /api/telegram-auth for HMAC-SHA256 verification,
+  // then exchanges the server-issued token_hash via supabase.auth.verifyOtp.
+  const signInWithTelegram = useCallback(async (tgUser) => {
+    const initData = window?.Telegram?.WebApp?.initData
+    if (!tgUser?.id || !initData) {
+      return { data: null, error: new Error('Telegram initData topilmadi') }
     }
 
-    // 2. New user — sign up
-    // Note: Supabase email confirmation must be DISABLED for this to work.
-    // Go to: Supabase → Authentication → Settings → disable "Enable email confirmations"
-    const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        emailRedirectTo: null,
-        data: {
-          full_name:   fullName,
-          avatar_url:  tgUser.photoUrl  || null,
-          telegram_id: String(tgUser.id),
-          username:    tgUser.username  || '',
-        },
-      },
-    })
-
-    if (signUpError) return { data: null, error: signUpError }
-
-    // After signup, sign in immediately (bypass email confirmation)
-    const { data: finalData, error: finalError } = await supabase.auth.signInWithPassword({
-      email, password,
-    })
-
-    if (finalData?.user) {
-      localStorage.setItem('bma_tg_autologin', 'true')
-      await processReferral()
-    }
-
-    return { data: finalData, error: finalError }
-  }
-
-  // Helper to process referral code
-  const processReferral = async () => {
     try {
-      let refCode = new URLSearchParams(window.location.search).get('ref')
-      if (!refCode) {
-        const tgParam = window?.Telegram?.WebApp?.initDataUnsafe?.start_param
-        if (tgParam && tgParam.startsWith('ref_')) {
-          refCode = tgParam.replace('ref_', '')
-        }
+      const resp = await fetch('/api/telegram-auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ initData }),
+      })
+
+      const payload = await resp.json().catch(() => ({}))
+      if (!resp.ok || !payload.token_hash) {
+        return { data: null, error: new Error(payload.error || 'Telegram autentifikatsiya xatosi') }
       }
-      
-      // Basic UUID validation before calling RPC
-      if (refCode && refCode.length === 36) {
-        const { error } = await supabase.rpc('handle_referral', { p_referred_by_id: refCode })
-        if (error) console.error("Referral error:", error)
+
+      const { data, error } = await supabase.auth.verifyOtp({
+        token_hash: payload.token_hash,
+        type: 'magiclink',
+      })
+
+      if (error) return { data: null, error }
+
+      localStorage.setItem('bma_tg_autologin', 'true')
+      if (payload.is_new_user) {
+        await processReferral()
       }
+
+      return { data, error: null }
     } catch (err) {
-      console.error("Referral processing error:", err)
+      console.error('signInWithTelegram error:', err)
+      return { data: null, error: err }
     }
-  }
+  }, [processReferral])
 
   const value = {
     user, session, loading, profile, setProfile,

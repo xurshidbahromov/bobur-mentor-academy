@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAuth } from '../context/AuthContext'
 import {
@@ -96,12 +96,10 @@ export default function ProfilePage() {
     queryFn: async () => {
       if (!user) return null
 
-      const [lRes, qRes, qActs, lActs, dActs] = await Promise.all([
-        supabase.from('lesson_progress').select('*', { count: 'exact', head: true }).eq('user_id', user.id).eq('is_completed', true),
-        supabase.from('quiz_attempts').select('score, total').eq('user_id', user.id),
-        supabase.from('quiz_attempts').select('created_at').eq('user_id', user.id),
-        supabase.from('lesson_progress').select('updated_at').eq('user_id', user.id),
-        supabase.from('daily_quiz_attempts').select('created_at').eq('user_id', user.id).not('score', 'is', null),
+      const [lRes, qRes, dActs] = await Promise.all([
+        supabase.from('lesson_progress').select('is_completed, updated_at').eq('user_id', user.id),
+        supabase.from('quiz_attempts').select('score, total, created_at').eq('user_id', user.id),
+        supabase.from('daily_quiz_attempts').select('started_at, completed_at').eq('user_id', user.id).not('completed_at', 'is', null),
       ])
 
       let avg = 0
@@ -112,16 +110,19 @@ export default function ProfilePage() {
 
       const dates = new Set()
       const toLocalDateStr = (utcString) => {
+        if (!utcString) return null
         const d = new Date(utcString)
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
       }
 
-      qActs.data?.forEach(d => dates.add(toLocalDateStr(d.created_at)))
-      lActs.data?.forEach(d => dates.add(toLocalDateStr(d.updated_at)))
-      dActs.data?.forEach(d => dates.add(toLocalDateStr(d.created_at)))
+      qRes.data?.forEach(d => { const s = toLocalDateStr(d.created_at); if (s) dates.add(s) })
+      lRes.data?.forEach(d => { const s = toLocalDateStr(d.updated_at); if (s) dates.add(s) })
+      dActs.data?.forEach(d => { const s = toLocalDateStr(d.completed_at || d.started_at); if (s) dates.add(s) })
+
+      const lessonsDone = (lRes.data || []).filter(r => r.is_completed).length
 
       return {
-        lessonsDone: lRes.count || 0,
+        lessonsDone,
         quizAvg: avg,
         activityDays: Array.from(dates)
       }
@@ -156,8 +157,7 @@ export default function ProfilePage() {
   }
 
   if (!user) {
-    navigate('/login', { replace: true })
-    return null
+    return <Navigate to="/login" replace />
   }
 
   const avatarUrl = profile?.avatar_url || user?.user_metadata?.avatar_url
@@ -278,7 +278,7 @@ export default function ProfilePage() {
           .profile-container { padding: 16px 12px; }
           .bento-grid { gap: 12px; }
           .bento-item { padding: 16px; border-radius: 16px; border-width: 2px; }
-        } }
+        }
       `}</style>
 
       <div className="profile-page-wrapper">
@@ -525,8 +525,8 @@ export default function ProfilePage() {
               </div>
 
               <div style={{ flex: 1, display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 8 }}>
-                {['D', 'S', 'C', 'P', 'J', 'S', 'Y'].map(day => (
-                  <div key={day} style={{ textAlign: 'center', fontSize: '0.75rem', fontWeight: 700, color: '#94A3B8' }}>{day}</div>
+                {['D', 'S', 'C', 'P', 'J', 'S', 'Y'].map((day, idx) => (
+                  <div key={idx} style={{ textAlign: 'center', fontSize: '0.75rem', fontWeight: 700, color: '#94A3B8' }}>{day}</div>
                 ))}
                 {(() => {
                   const now = new Date()

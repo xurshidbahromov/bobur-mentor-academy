@@ -129,14 +129,28 @@ export default function AdminCRMStudents() {
           .eq('id', editTarget.id)
         if (error) throw error
 
-        // Update or insert parent
+        // Update, insert, or delete parent record
+        const existing = editTarget.crm_parents
         if (cleanParentPhone) {
-          const existing = editTarget.crm_parents
           if (existing) {
-            // if phone changed, maybe reset verification? For now just update phone.
-            await supabase.from('crm_parents').update({ phone: cleanParentPhone }).eq('student_id', editTarget.id)
+            if (existing.phone !== cleanParentPhone) {
+              // Phone changed: check if new phone is already verified for another child, else reset verification
+              const { data: existingChat } = await supabase.from('crm_parents')
+                .select('telegram_chat_id')
+                .eq('phone', cleanParentPhone)
+                .not('telegram_chat_id', 'is', null)
+                .limit(1)
+                .maybeSingle()
+
+              const { error: pErr } = await supabase.from('crm_parents').update({
+                phone: cleanParentPhone,
+                telegram_chat_id: existingChat?.telegram_chat_id || null,
+                is_verified: Boolean(existingChat?.telegram_chat_id),
+                verified_at: existingChat?.telegram_chat_id ? new Date().toISOString() : null,
+              }).eq('student_id', editTarget.id)
+              if (pErr) throw pErr
+            }
           } else {
-            // Auto-link if phone already verified for another child
             const { data: existingChat } = await supabase.from('crm_parents')
               .select('telegram_chat_id')
               .eq('phone', cleanParentPhone)
@@ -144,13 +158,17 @@ export default function AdminCRMStudents() {
               .limit(1)
               .maybeSingle()
 
-            await supabase.from('crm_parents').insert({ 
-              student_id: editTarget.id, 
+            const { error: pErr } = await supabase.from('crm_parents').insert({
+              student_id: editTarget.id,
               phone: cleanParentPhone,
               telegram_chat_id: existingChat?.telegram_chat_id || null,
-              is_verified: !!existingChat?.telegram_chat_id
+              is_verified: Boolean(existingChat?.telegram_chat_id),
             })
+            if (pErr) throw pErr
           }
+        } else if (existing) {
+          const { error: delErr } = await supabase.from('crm_parents').delete().eq('student_id', editTarget.id)
+          if (delErr) throw delErr
         }
         toast.success("O'quvchi yangilandi")
       } else {
@@ -172,12 +190,13 @@ export default function AdminCRMStudents() {
             .limit(1)
             .maybeSingle()
 
-          await supabase.from('crm_parents').insert({ 
-            student_id: student.id, 
+          const { error: pErr } = await supabase.from('crm_parents').insert({
+            student_id: student.id,
             phone: cleanParentPhone,
             telegram_chat_id: existingChat?.telegram_chat_id || null,
-            is_verified: !!existingChat?.telegram_chat_id
+            is_verified: Boolean(existingChat?.telegram_chat_id),
           })
+          if (pErr) throw pErr
         }
         toast.success("O'quvchi qo'shildi! 🎉")
       }

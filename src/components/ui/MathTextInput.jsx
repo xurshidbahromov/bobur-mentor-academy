@@ -1,69 +1,86 @@
 // src/components/ui/MathTextInput.jsx
 // A regular text input/textarea with an embedded math keyboard button.
-// Clicking π opens a MathLive panel; the formula is inserted at cursor position.
+// Dynamically imports `mathlive` ONLY when the math panel is opened (saves ~800kB initial JS!).
 
-import React, { useState, useRef, useEffect } from 'react';
-import 'mathlive';
+import { useState, useRef, useEffect } from 'react'
+
+let mathliveLoaded = false
 
 export default function MathTextInput({
   value,
   onChange,
   placeholder,
-  rows,          // if rows is set → renders a <textarea>, otherwise <input>
+  rows,
   style = {},
   required = false,
 }) {
-  const [panelOpen, setPanelOpen] = useState(false);
-  const textRef = useRef(null);  // ref to the <textarea> or <input>
-  const mfRef   = useRef(null);  // ref to the <math-field>
-  const panelRef = useRef(null);
+  const [panelOpen, setPanelOpen] = useState(false)
+  const [mlReady, setMlReady] = useState(mathliveLoaded)
+  const textRef = useRef(null)
+  const mfRef = useRef(null)
+  const wrapperRef = useRef(null)
 
-  // Close panel when clicking outside
+  // Dynamically load mathlive when panel is first opened
   useEffect(() => {
-    if (!panelOpen) return;
+    if (!panelOpen || mathliveLoaded) return
+    let cancelled = false
+    import('mathlive').then(() => {
+      mathliveLoaded = true
+      if (!cancelled) setMlReady(true)
+    })
+    return () => { cancelled = true }
+  }, [panelOpen])
+
+  // Close panel when clicking outside (but ignore MathLive virtual keyboard rendered on document.body!)
+  useEffect(() => {
+    if (!panelOpen) return
     const handler = (e) => {
-      if (panelRef.current && !panelRef.current.contains(e.target)) {
-        setPanelOpen(false);
+      const target = e.target
+      if (wrapperRef.current && wrapperRef.current.contains(target)) return
+      if (target?.closest?.('.ML__keyboard, math-virtual-keyboard, #mathlive-keyboard-panel, [data-mathlive-keyboard]')) {
+        return
       }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [panelOpen]);
+      setPanelOpen(false)
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [panelOpen])
 
-  // Configure mathlive when panel opens
+  // Configure mathlive when panel opens & module is ready
   useEffect(() => {
-    const mf = mfRef.current;
-    if (!mf || !panelOpen) return;
-    mf.smartMode = true;
-    mf.virtualKeyboardMode = 'auto';
-    // Clear the panel each time it opens
-    mf.setValue('', { suppressChangeNotifications: true });
-    setTimeout(() => mf.focus(), 50);
-  }, [panelOpen]);
+    const mf = mfRef.current
+    if (!mf || !panelOpen || !mlReady) return
+    mf.smartMode = true
+    mf.virtualKeyboardMode = 'auto'
+    if (typeof mf.setValue === 'function') {
+      mf.setValue('', { suppressChangeNotifications: true })
+    }
+    const timer = setTimeout(() => mf.focus?.(), 60)
+    return () => clearTimeout(timer)
+  }, [panelOpen, mlReady])
 
-  // Insert formula into the text field at cursor position
   const insertFormula = () => {
-    const mf = mfRef.current;
-    const el = textRef.current;
-    if (!mf || !el) return;
-    const latex = mf.value?.trim();
-    if (!latex) return;
+    const mf = mfRef.current
+    const el = textRef.current
+    if (!mf || !el) return
+    const latex = mf.value?.trim()
+    if (!latex) return
 
-    const formula = `$${latex}$`;
-    const start = el.selectionStart ?? value.length;
-    const end   = el.selectionEnd   ?? value.length;
-    const newVal = value.slice(0, start) + formula + value.slice(end);
-    onChange(newVal);
+    const formula = `$${latex}$`
+    const strVal = String(value || '')
+    const start = el.selectionStart ?? strVal.length
+    const end = el.selectionEnd ?? strVal.length
+    const newVal = strVal.slice(0, start) + formula + strVal.slice(end)
+    onChange(newVal)
 
-    // Restore focus & cursor after insertion
     setTimeout(() => {
-      el.focus();
-      const pos = start + formula.length;
-      el.setSelectionRange(pos, pos);
-    }, 10);
+      el.focus()
+      const pos = start + formula.length
+      el.setSelectionRange(pos, pos)
+    }, 10)
 
-    setPanelOpen(false);
-  };
+    setPanelOpen(false)
+  }
 
   const baseStyle = {
     width: '100%',
@@ -79,17 +96,17 @@ export default function MathTextInput({
     fontFamily: 'inherit',
     lineHeight: 1.6,
     ...style,
-  };
+  }
 
   return (
-    <div style={{ position: 'relative' }}>
+    <div ref={wrapperRef} style={{ position: 'relative' }}>
       {rows ? (
         <textarea
           ref={textRef}
           required={required}
           placeholder={placeholder}
           value={value}
-          onChange={e => onChange(e.target.value)}
+          onChange={(e) => onChange(e.target.value)}
           rows={rows}
           style={baseStyle}
         />
@@ -99,16 +116,15 @@ export default function MathTextInput({
           required={required}
           placeholder={placeholder}
           value={value}
-          onChange={e => onChange(e.target.value)}
+          onChange={(e) => onChange(e.target.value)}
           style={baseStyle}
         />
       )}
 
-      {/* Math keyboard trigger button */}
       <button
         type="button"
         title="Matematik klaviatura"
-        onClick={() => setPanelOpen(p => !p)}
+        onClick={() => setPanelOpen((p) => !p)}
         style={{
           position: 'absolute',
           right: 10,
@@ -133,10 +149,8 @@ export default function MathTextInput({
         π
       </button>
 
-      {/* Floating math keyboard panel */}
       {panelOpen && (
         <div
-          ref={panelRef}
           style={{
             position: 'absolute',
             top: 'calc(100% + 8px)',
@@ -154,20 +168,25 @@ export default function MathTextInput({
             Formulani yozing, keyin "Qo'shish" tugmasini bosing
           </p>
 
-          {/* MathLive field */}
           <div style={{ borderRadius: 12, overflow: 'hidden', background: 'white', marginBottom: 12 }}>
-            <math-field
-              ref={mfRef}
-              style={{
-                width: '100%',
-                border: 'none',
-                outline: 'none',
-                padding: '12px 16px',
-                fontSize: '1.25rem',
-                minHeight: '56px',
-                display: 'block',
-              }}
-            />
+            {mlReady ? (
+              <math-field
+                ref={mfRef}
+                style={{
+                  width: '100%',
+                  border: 'none',
+                  outline: 'none',
+                  padding: '12px 16px',
+                  fontSize: '1.25rem',
+                  minHeight: '56px',
+                  display: 'block',
+                }}
+              />
+            ) : (
+              <div style={{ padding: '16px', color: '#64748B', fontSize: '0.875rem', textAlign: 'center' }}>
+                Matematik klaviatura yuklanmoqda...
+              </div>
+            )}
           </div>
 
           <div style={{ display: 'flex', gap: 8 }}>
@@ -185,10 +204,12 @@ export default function MathTextInput({
             <button
               type="button"
               onClick={insertFormula}
+              disabled={!mlReady}
               style={{
                 flex: 2, padding: '10px', borderRadius: 10,
                 background: '#3461FF', border: 'none',
-                color: 'white', fontWeight: 700, cursor: 'pointer', fontSize: '0.875rem',
+                color: 'white', fontWeight: 700, cursor: mlReady ? 'pointer' : 'not-allowed', fontSize: '0.875rem',
+                opacity: mlReady ? 1 : 0.6,
               }}
             >
               ✓ Qo'shish
@@ -197,5 +218,5 @@ export default function MathTextInput({
         </div>
       )}
     </div>
-  );
+  )
 }

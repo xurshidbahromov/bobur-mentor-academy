@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react'
-import { motion } from 'framer-motion'
-import { Users, Search, Coins, Flame, Calendar, MoreVertical, CreditCard } from 'lucide-react'
+import { Users, Search, Coins, Flame, Calendar, CreditCard, X } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { toast } from 'sonner'
 
@@ -8,10 +7,9 @@ export default function AdminUsers() {
   const [profiles, setProfiles] = useState([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
-
-  useEffect(() => {
-    fetchUsers()
-  }, [])
+  const [coinTarget, setCoinTarget] = useState(null)
+  const [coinDelta, setCoinDelta] = useState('')
+  const [savingCoins, setSavingCoins] = useState(false)
 
   async function fetchUsers() {
     setLoading(true)
@@ -20,30 +18,41 @@ export default function AdminUsers() {
       .select('*')
       .order('created_at', { ascending: false })
 
-    if (error) toast.error("Foydalanuvchilarni yuklashda xatolik")
+    if (error) toast.error('Foydalanuvchilarni yuklashda xatolik')
     else setProfiles(data || [])
     setLoading(false)
   }
 
-  const handleAdjustCoins = async (profileId, currentCoins) => {
-    const amountStr = prompt("Coin miqdorini o'zgartirish (masalan: +100 yoki -50):")
-    if (!amountStr) return
+  useEffect(() => {
+    fetchUsers()
+  }, [])
 
-    const amount = parseInt(amountStr)
-    if (isNaN(amount)) {
-      toast.error("Noto'g'ri miqdor")
+  const submitCoinAdjustment = async (e) => {
+    e.preventDefault()
+    if (!coinTarget || savingCoins) return
+    const delta = parseInt(coinDelta, 10)
+    if (!Number.isFinite(delta) || delta === 0) {
+      toast.error("Noto'g'ri miqdor (masalan: +100 yoki -50)")
       return
     }
 
-    const { error } = await supabase
-      .from('profiles')
-      .update({ coins: currentCoins + amount })
-      .eq('id', profileId)
+    setSavingCoins(true)
+    try {
+      const { data, error } = await supabase.rpc('adjust_user_coins', {
+        p_target_user_id: coinTarget.id,
+        p_delta: delta,
+      })
+      if (error) throw error
+      if (!data?.success) throw new Error(data?.error || 'Xatolik yuz berdi')
 
-    if (error) toast.error(error.message)
-    else {
-      toast.success("Coinlar yangilandi")
+      toast.success(`Coinlar yangilandi (yangi balans: ${data.coins})`)
+      setCoinTarget(null)
+      setCoinDelta('')
       fetchUsers()
+    } catch (err) {
+      toast.error(err.message || 'Coin yangilashda xatolik')
+    } finally {
+      setSavingCoins(false)
     }
   }
 
@@ -119,22 +128,23 @@ export default function AdminUsers() {
                   </td>
                   <td style={{ padding: '20px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#F59E0B', fontWeight: 700 }}>
-                      <Coins size={16} /> {p.coins.toLocaleString()}
+                      <Coins size={16} /> {(p.coins ?? 0).toLocaleString()}
                     </div>
                   </td>
                   <td style={{ padding: '20px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#EF4444', fontWeight: 700 }}>
-                      <Flame size={16} /> {p.streak_count} kun
+                      <Flame size={16} /> {p.streak_count ?? 0} kun
                     </div>
                   </td>
                   <td style={{ padding: '20px' }}>
                     <div style={{ fontSize: '0.875rem', color: '#94A3B8', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <Calendar size={14} /> {new Date(p.created_at).toLocaleDateString('uz-UZ')}
+                      <Calendar size={14} /> {p.created_at ? new Date(p.created_at).toLocaleDateString('uz-UZ') : '—'}
                     </div>
                   </td>
                   <td style={{ padding: '20px', textAlign: 'right' }}>
                     <button
-                      onClick={() => handleAdjustCoins(p.id, p.coins)}
+                      type="button"
+                      onClick={() => { setCoinTarget(p); setCoinDelta('') }}
                       title="Balansni tahrirlash"
                       style={{ background: 'rgba(255,255,255,0.05)', border: 'none', color: '#3461FF', padding: '8px', borderRadius: '10px', cursor: 'pointer' }}
                     >
@@ -147,6 +157,57 @@ export default function AdminUsers() {
           </table>
         </div>
       </div>
+
+      {/* Coin Adjustment Modal */}
+      {coinTarget && (
+        <div
+          onClick={() => !savingCoins && setCoinTarget(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ background: '#1E293B', borderRadius: 24, padding: 28, width: '100%', maxWidth: 400, border: '1px solid rgba(255,255,255,0.08)' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <h3 style={{ margin: 0, fontSize: '1.125rem', fontWeight: 800, color: '#FFFFFF' }}>Balansni tahrirlash</h3>
+              <button type="button" onClick={() => !savingCoins && setCoinTarget(null)} style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+            <p style={{ margin: '0 0 16px', fontSize: '0.875rem', color: '#94A3B8' }}>
+              <strong style={{ color: '#FFFFFF' }}>{coinTarget.full_name || 'Ismsiz User'}</strong> — joriy balans: <strong style={{ color: '#F59E0B' }}>{(coinTarget.coins ?? 0).toLocaleString()} coin</strong>
+            </p>
+            <form onSubmit={submitCoinAdjustment} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <input
+                type="number"
+                required
+                autoFocus
+                placeholder="Masalan: 100 yoki -50"
+                value={coinDelta}
+                onChange={(e) => setCoinDelta(e.target.value)}
+                style={{ width: '100%', padding: '12px 14px', borderRadius: 12, background: '#0F172A', border: '1px solid rgba(255,255,255,0.1)', color: 'white', outline: 'none', fontSize: '1rem', boxSizing: 'border-box' }}
+              />
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button
+                  type="button"
+                  disabled={savingCoins}
+                  onClick={() => setCoinTarget(null)}
+                  style={{ flex: 1, padding: 12, borderRadius: 12, background: 'rgba(255,255,255,0.06)', border: 'none', color: '#CBD5E1', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Bekor
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingCoins}
+                  style={{ flex: 1, padding: 12, borderRadius: 12, background: '#3461FF', border: 'none', color: 'white', fontWeight: 700, cursor: savingCoins ? 'not-allowed' : 'pointer', opacity: savingCoins ? 0.6 : 1 }}
+                >
+                  {savingCoins ? 'Saqlanmoqda...' : 'Saqlash'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -25,6 +25,10 @@ export default function LessonDetailPage() {
   const [activeTab, setActiveTab] = useState('info') // 'info' | 'comments' | 'quiz'
   const [isUnlocking, setIsUnlocking] = useState(false)
 
+  useEffect(() => {
+    setActiveTab('info')
+  }, [lessonId])
+
   const { data: playlist = [], isLoading: playlistLoading } = useQuery({
     queryKey: ['playlist', lesson?.course_id],
     queryFn: async () => {
@@ -302,7 +306,7 @@ export default function LessonDetailPage() {
               </h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {playlistLoading ? (
-                  <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: '0.875rem' }}>Yuklanmoqda...</p>
+                  <p style={{ color: '#64748B', fontSize: '0.875rem' }}>Yuklanmoqda...</p>
                 ) : playlist.map((item) => {
                   const isActive = item.id === lessonId
                   return (

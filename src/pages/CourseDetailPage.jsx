@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowLeft, Play, Lock, Coins, MessageCircle, Info, BookOpen } from 'lucide-react'
@@ -81,12 +81,11 @@ export default function CourseDetailPage() {
     queryKey: ['course', courseId, user?.id],
     queryFn: async () => {
       const promises = [
-        supabase.from('courses').select('*').eq('id', courseId).single(),
+        supabase.from('courses').select('*').eq('id', courseId).eq('is_published', true).maybeSingle(),
         supabase.from('lessons').select('*').eq('course_id', courseId).eq('is_published', true).order('order_index')
       ]
 
       if (user) {
-        // User qaysi darslarni sotib olganini tortamiz
         promises.push(
           supabase.from('user_access').select('lesson_id').eq('user_id', user.id)
         )
@@ -96,6 +95,8 @@ export default function CourseDetailPage() {
       const courseRes = results[0]
       const lessonsRes = results[1]
       const accessRes = user ? results[2] : null
+      if (courseRes.error) throw courseRes.error
+      if (lessonsRes.error) throw lessonsRes.error
 
       return {
         course: courseRes.data || null,

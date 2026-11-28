@@ -216,7 +216,7 @@ export default function QuizPage() {
   const actualId    = isDaily ? lessonId.replace('daily-', '') : isTopicSet ? lessonId.replace('topic-', '') : lessonId
   const isGeneral   = lessonId === 'general'
 
-  const { data: quizData, isLoading: loading } = useQuery({
+  const { data: quizData, isLoading: loading, isError, error: queryError } = useQuery({
     queryKey: ['quiz', lessonId, actualId, isDaily],
     queryFn: async () => {
       if (isDaily) {
@@ -320,44 +320,58 @@ export default function QuizPage() {
   const saveAttempt = useCallback(async (finAnswers, finScore, spent, completed = true) => {
     if (savedRef.current || !user) return
     savedRef.current = true
-    if (isDaily) {
-      await supabase.rpc('finish_daily_quiz_attempt', { p_attempt_id: dailyAttempt.id, p_score: finScore, p_time_ms: spent * 1000 })
-    } else {
-      await supabase.from('quiz_attempts').insert({ user_id: user.id, lesson_id: lessonId, score: finScore, total: quizzes.length, time_spent_sec: spent, answers: finAnswers, completed })
+    try {
+      if (isDaily) {
+        if (!dailyAttempt?.id) return
+        const { error } = await supabase.rpc('finish_daily_quiz_attempt', { p_attempt_id: dailyAttempt.id, p_score: finScore, p_time_ms: spent * 1000 })
+        if (error) console.error('finish_daily_quiz_attempt error:', error)
+      } else if (!isGeneral && !isTopicSet) {
+        const { error } = await supabase.from('quiz_attempts').insert({ user_id: user.id, lesson_id: lessonId, score: finScore, total: quizzes.length, time_spent_sec: spent, answers: finAnswers, completed })
+        if (error) console.error('quiz_attempts insert error:', error)
+      }
+    } catch (err) {
+      console.error('saveAttempt error:', err)
     }
-    // Real-time update for Hub, Dashboard, Profile and Leaderboard
     queryClient.invalidateQueries({ queryKey: ['quizzes-hub', user?.id] })
     queryClient.invalidateQueries({ queryKey: ['dashboard-daily-quiz', user?.id] })
     queryClient.invalidateQueries({ queryKey: ['profile-stats', user?.id] })
     queryClient.invalidateQueries({ queryKey: ['leaderboard', 'rating'] })
     queryClient.invalidateQueries({ queryKey: ['leaderboard', 'streak'] })
     queryClient.invalidateQueries({ queryKey: ['leaderboard', 'daily'] })
-  }, [user, lessonId, quizzes.length, isDaily, dailyAttempt, queryClient])
+  }, [user, lessonId, quizzes.length, isDaily, isGeneral, isTopicSet, dailyAttempt, queryClient])
 
   const finishQuiz = useCallback((sc, ans) => {
-    const spent = Math.floor((Date.now() - startTimeRef.current) / 1000)
+    const spent = Math.floor((Date.now() - (startTimeRef.current || Date.now())) / 1000)
     setTimeSpent(spent); saveAttempt(ans, sc, spent, true); setPhase('result')
   }, [saveAttempt])
 
   const nextStepRef = useRef(null)
-  nextStepRef.current = () => {
-    if (current + 1 < quizzes.length) {
-      setCurrent(c => c + 1); setSelected(null); setSubmitted(false); setIsCorrect(false); setShowParticles(false); setTimeLeft(SECONDS_PER_QUESTION)
-    } else {
-      // Use refs so we always get the LATEST score/answers, not stale closure values
-      finishQuiz(scoreRef.current, answersRef.current)
+  useEffect(() => {
+    nextStepRef.current = () => {
+      if (current + 1 < quizzes.length) {
+        setCurrent(c => c + 1); setSelected(null); setSubmitted(false); setIsCorrect(false); setTimeLeft(SECONDS_PER_QUESTION)
+      } else {
+        finishQuiz(scoreRef.current, answersRef.current)
+      }
     }
-  }
-  const nextStep = () => nextStepRef.current()
+  }, [current, quizzes.length, finishQuiz])
+  const nextStep = () => nextStepRef.current?.()
 
+  // Pure interval decrement (no side effects inside state updater — React 19 StrictMode safe)
   useEffect(() => {
     if (phase !== 'quiz') return
     timerRef.current = setInterval(() => {
-      // Always call via ref so we get the latest nextStep (avoids stale closure)
-      setTimeLeft(t => { if (t <= 1) { nextStepRef.current(); return SECONDS_PER_QUESTION } return t - 1 })
+      setTimeLeft(t => (t > 0 ? t - 1 : 0))
     }, 1000)
     return () => clearInterval(timerRef.current)
   }, [phase, current, quizzes.length])
+
+  // Trigger advance cleanly when timer hits 0
+  useEffect(() => {
+    if (phase === 'quiz' && timeLeft === 0) {
+      nextStepRef.current?.()
+    }
+  }, [phase, timeLeft])
 
   const handleConfirm = () => {
     if (!selected || submitted) return
@@ -373,6 +387,28 @@ export default function QuizPage() {
   }
 
   if (loading) return <div style={{ minHeight: '100vh', background: '#F8FAFC', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Loader2 size={40} className="animate-spin" color="#3461FF" /></div>
+
+  if (isError || (!isGeneral && quizzes.length === 0 && !loading) || (isGeneral && allQuizzes.length === 0 && !loading)) {
+    return (
+      <div style={{ minHeight: '100vh', background: '#F8FAFC', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center' }}>
+        <div style={{ maxWidth: 400, width: '100%', background: 'white', borderRadius: 24, padding: '32px 24px', border: '1px solid #E2E8F0' }}>
+          <h2 className="outfit-font" style={{ margin: '0 0 8px', fontSize: '1.25rem', fontWeight: 800, color: '#0F172A' }}>
+            {isError ? (queryError?.message || 'Test yuklanmadi') : 'Savollar topilmadi'}
+          </h2>
+          <p style={{ margin: '0 0 20px', color: '#64748B', fontSize: '0.9375rem' }}>
+            Hozircha bu testda savollar mavjud emas yoki test faol emas.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('/quizzes')}
+            style={{ width: '100%', padding: '14px', borderRadius: 14, background: '#3461FF', color: 'white', border: 'none', fontWeight: 700, cursor: 'pointer' }}
+          >
+            Testlar bo'limiga qaytish
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div style={{ minHeight: '100vh', background: '#F8FAFC', color: '#1E293B', display: 'flex', flexDirection: 'column' }}>
@@ -421,7 +457,7 @@ export default function QuizPage() {
                 <>
                   <p style={{ color: '#64748B', marginBottom: 40, fontSize: '1.0625rem', fontWeight: 500, lineHeight: 1.6 }}>
                     {isDaily ? `Bugun uchun maxsus ${quizzes.length} ta savol tayyorlangan.` : `Ushbu dars bo'yicha ${quizzes.length} ta savol tayyorlangan.`}
-                    {isDaily && quizData.originalQuiz.entry_fee_coins > 0 && <><br/>Kirish narxi: {quizData.originalQuiz.entry_fee_coins} Coin</>}
+                    {isDaily && (quizData?.originalQuiz?.entry_fee_coins || 0) > 0 && <><br/>Kirish narxi: {quizData.originalQuiz.entry_fee_coins} Coin</>}
                     <br/>Har bir savolga 60 soniyadan vaqt beriladi.
                   </p>
                   <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.98 }} 
@@ -430,7 +466,7 @@ export default function QuizPage() {
                         // Already started - just resume
                         startTimeRef.current = Date.now()
                         setPhase('quiz')
-                      } else if (isDaily && quizData.originalQuiz.entry_fee_coins > 0) {
+                      } else if (isDaily && (quizData?.originalQuiz?.entry_fee_coins || 0) > 0) {
                         setShowPaymentModal(true)
                       } else if (isDaily) {
                         startDailyQuiz()
@@ -447,7 +483,7 @@ export default function QuizPage() {
             </motion.div>
           )}
 
-          {phase === 'quiz' && (
+          {phase === 'quiz' && quizzes[current] && (
             <motion.div key={current} initial={{ opacity: 0, x: 25 }} animate={{ opacity: 1, x: 0 }} transition={{ type: 'spring', damping: 25 }} style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
               {quizzes[current].image_url && (
                 <motion.button whileTap={{ scale: 0.99 }} onClick={() => setZoomedImage(quizzes[current].image_url)} style={{ width: '100%', marginBottom: 24, borderRadius: 20, overflow: 'hidden', border: '1px solid rgba(15,23,42,0.06)', background: 'white', cursor: 'pointer', outline: 'none' }}>
@@ -486,7 +522,27 @@ export default function QuizPage() {
           )}
 
           {phase === 'result' && (
-            <ResultCard score={score} total={quizzes.length} timeSpent={timeSpent} isDaily={isDaily} onAnalyze={() => setPhase('analysis')} onRetry={() => { savedRef.current = false; setPhase('intro'); setScore(0); setCurrent(0); setSelected(null); setSubmitted(false) }} onBack={() => navigate('/leaderboard')} />
+            <ResultCard
+              score={score}
+              total={quizzes.length}
+              timeSpent={timeSpent}
+              isDaily={isDaily}
+              onAnalyze={() => setPhase('analysis')}
+              onRetry={() => {
+                savedRef.current = false
+                scoreRef.current = 0
+                answersRef.current = {}
+                setAnswers({})
+                setTimeLeft(SECONDS_PER_QUESTION)
+                setPhase('intro')
+                setScore(0)
+                setCurrent(0)
+                setSelected(null)
+                setSubmitted(false)
+                setIsCorrect(false)
+              }}
+              onBack={() => navigate('/leaderboard')}
+            />
           )}
 
           {phase === 'analysis' && (

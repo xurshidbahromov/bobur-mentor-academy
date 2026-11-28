@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { toast } from 'sonner'
+import { getUzDate } from '../../hooks/useStreak'
 
 const ATT = {
   present: { label: 'Keldi',    color: '#10B981', bg: 'rgba(16,185,129,0.15)', border: 'rgba(16,185,129,0.35)', Icon: CheckCircle2 },
@@ -17,11 +18,13 @@ const ATT = {
 }
 
 function useClickOutside(ref, cb) {
+  const cbRef = useRef(cb)
+  useEffect(() => { cbRef.current = cb }, [cb])
   useEffect(() => {
-    function handler(e) { if (ref.current && !ref.current.contains(e.target)) cb() }
+    function handler(e) { if (ref.current && !ref.current.contains(e.target)) cbRef.current() }
     document.addEventListener('mousedown', handler)
     return () => document.removeEventListener('mousedown', handler)
-  }, [cb])
+  }, [ref])
 }
 
 // ─── Mark-All Dropdown ────────────────────────────────────────────
@@ -76,7 +79,7 @@ function StudentCard({ student, index, attStatus, attNote, hwStatus, hwNote, onA
       {/* Student name row */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <div style={{ width: 38, height: 38, borderRadius: 10, background: `hsl(${(index * 47) % 360}, 50%, 20%)`, border: `1px solid hsl(${(index * 47) % 360}, 50%, 34%)`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '0.9rem', color: 'white', flexShrink: 0 }}>
-          {student.full_name[0].toUpperCase()}
+          {(student.full_name?.[0] || '?').toUpperCase()}
         </div>
         <div>
           <div style={{ fontWeight: 700, color: 'white', fontSize: '0.9375rem' }}>{student.full_name}</div>
@@ -157,7 +160,7 @@ function StudentCard({ student, index, attStatus, attNote, hwStatus, hwNote, onA
 export default function AdminAttendance() {
   const [groups, setGroups]             = useState([])
   const [selectedGroup, setSelectedGroup] = useState(null)
-  const [selectedDate, setSelectedDate] = useState(today())
+  const [selectedDate, setSelectedDate] = useState(() => getUzDate())
   const [students, setStudents]         = useState([])
   const [attendance, setAttendance]     = useState({})
   const [attNotes, setAttNotes]         = useState({})
@@ -211,21 +214,30 @@ export default function AdminAttendance() {
     if (unmarked.length > 0) { toast.error(`${unmarked.length} ta o'quvchiga status berilmagan`); return }
     setSubmitting(true)
     try {
-      const attRecs = students.map(s => ({ student_id: s.id, group_id: selectedGroup.id, lesson_date: selectedDate, status: attendance[s.id], note: attNotes[s.id] || null, notified_at: null }))
+      // Omit notified_at so re-saving preserves prior notification timestamps
+      const attRecs = students.map(s => ({ student_id: s.id, group_id: selectedGroup.id, lesson_date: selectedDate, status: attendance[s.id], note: attNotes[s.id] || null }))
       const { error: e1 } = await supabase.from('crm_attendance').upsert(attRecs, { onConflict: 'student_id,lesson_date' })
       if (e1) throw e1
 
       const hwStudents = students.filter(s => homework[s.id] !== undefined && homework[s.id] !== null)
+      const clearedHwIds = students.filter(s => homework[s.id] === null).map(s => s.id)
+
       if (hwStudents.length > 0) {
         const hwRecs = hwStudents.map(s => ({ student_id: s.id, group_id: selectedGroup.id, lesson_date: selectedDate, done: homework[s.id], note: hwNotes[s.id] || null }))
         const { error: e2 } = await supabase.from('crm_homework').upsert(hwRecs, { onConflict: 'student_id,lesson_date' })
         if (e2) throw e2
       }
+      if (clearedHwIds.length > 0) {
+        const { error: e3 } = await supabase.from('crm_homework').delete().in('student_id', clearedHwIds).eq('lesson_date', selectedDate)
+        if (e3) throw e3
+      }
 
-      try {
-        await supabase.functions.invoke('notify-parents', { body: { group_id: selectedGroup.id, lesson_date: selectedDate } })
+      const { error: fnErr } = await supabase.functions.invoke('notify-parents', { body: { group_id: selectedGroup.id, lesson_date: selectedDate } })
+      if (fnErr) {
+        toast.success("Davomat saqlandi (ota-onalarga xabar yuborishda muammo bo'ldi).")
+      } else {
         toast.success('Davomat saqlandi va ota-onalarga xabar yuborildi.')
-      } catch { toast.success('Davomat saqlandi.') }
+      }
       setConfirmed(true)
     } catch (err) { toast.error(err.message || 'Xatolik yuz berdi') }
     finally { setSubmitting(false) }

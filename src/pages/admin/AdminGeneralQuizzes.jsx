@@ -208,7 +208,7 @@ export default function AdminGeneralQuizzes() {
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
                   <div>
                     <label style={{ fontSize: '0.75rem', color: '#94A3B8', marginBottom: 4, display: 'block' }}>Vaqti (sekund)</label>
-                    <input required type="number" placeholder="Vaqti (sekund)" value={quizForm.time_limit} onChange={e => setQuizForm({...quizForm, time_limit: parseInt(e.target.value)})} style={modalInputStyle} />
+                    <input required type="number" min={5} placeholder="Vaqti (sekund)" value={quizForm.time_limit} onChange={e => setQuizForm({...quizForm, time_limit: parseInt(e.target.value, 10) || 0})} style={modalInputStyle} />
                   </div>
                   <div />
 

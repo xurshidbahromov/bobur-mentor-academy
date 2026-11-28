@@ -45,8 +45,9 @@ export default function ShopPage() {
   const [selectedPkg, setSelectedPkg] = useState(null)
 
   const handleCustomBuy = () => {
-    const amount = parseInt(customCoins)
-    if (!amount || amount < 10) { toast.error('Kamida 10 coin kiriting!'); return }
+    const amount = Number.parseInt(customCoins, 10)
+    if (!Number.isFinite(amount) || amount < 10) { toast.error('Kamida 10 coin kiriting!'); return }
+    if (amount > 100000) { toast.error('Maksimal miqdor: 100,000 coin'); return }
     const priceRaw = amount * 200
     setSelectedPkg({
       id: 'custom', name: `Maxsus (${amount} coin)`,
@@ -55,7 +56,8 @@ export default function ShopPage() {
     })
   }
 
-  const estimatedPrice = customCoins ? (parseInt(customCoins || 0) * 200).toLocaleString() : null
+  const parsedCustom = Number.parseInt(customCoins, 10)
+  const estimatedPrice = Number.isFinite(parsedCustom) && parsedCustom > 0 ? (parsedCustom * 200).toLocaleString() : null
 
   return (
     <>

@@ -35,7 +35,7 @@ export default function PublicBottomNav() {
         boxShadow: '0 12px 40px rgba(52, 97, 255, 0.14)',
       }}>
         {TABS.map(({ to, label, Icon, isPrimary }) => (
-          <NavLink key={to} to={to} style={{ textDecoration: 'none', display: 'flex' }}>
+          <NavLink key={to} to={to} end={to === '/'} style={{ textDecoration: 'none', display: 'flex' }}>
             {({ isActive }) => {
               // Primary (Kirish) tab is always "open" (shows label and has background)
               const showLabel = isActive || isPrimary

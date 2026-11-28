@@ -154,8 +154,6 @@ img,
 video {
   height: auto;
   max-width: 100%;
-  /* Prevent layout shift while loading */
-  content-visibility: auto;
 }
 
 /* CLS Fix: Prevent font-swap layout shift with size-adjust fallback */
@@ -364,7 +362,7 @@ textarea {
   border: 2px solid #FFFFFF !important;
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.04), inset 0 1px 1px rgba(255,255,255,1);
   border-radius: 28px;
-  transition: var(--transition-medium);
+  transition: var(--transition-base);
   -webkit-transform: translateZ(0);
   transform: translateZ(0);
   will-change: transform, backdrop-filter;
@@ -585,6 +583,44 @@ textarea {
   to {
     transform: rotate(360deg);
   }
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+/* === VideoPlayer Slider === */
+.vp-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  outline: none;
+  cursor: pointer;
+  transition: height 0.2s;
+}
+.vp-slider:hover, .vp-slider:active {
+  height: 8px;
+}
+.vp-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+  transition: transform 0.1s;
+}
+.vp-slider:hover::-webkit-slider-thumb, .vp-slider:active::-webkit-slider-thumb {
+  transform: scale(1.2);
+  background: #3461FF;
+}
+@media (max-width: 600px) {
+  .hide-on-mobile { display: none !important; }
 }
 
 /* === Bell Ring Animation === */

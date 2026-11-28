@@ -148,7 +148,7 @@ export default function AdminLayout() {
           {/* Center: page name on mobile */}
           {isMobile && (
             <span style={{ fontWeight: 800, fontSize: '1rem', letterSpacing: '-0.01em' }}>
-              {MENU.find(m => m.path === location.pathname)?.name || 'Admin'}
+              {[...MENU, ...CRM_MENU].find(m => location.pathname.startsWith(m.path))?.name || 'Admin'}
             </span>
           )}
 

@@ -105,7 +105,7 @@ export default function AdminContent() {
     // YouTube ID extraction logic
     let vid = lessonForm.youtube_video_id
     if (vid && (vid.includes('youtube.com') || vid.includes('youtu.be'))) {
-      const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/
+      const regExp = /^.*(youtu\.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/
       const match = vid.match(regExp)
       if (match && match[2].length === 11) vid = match[2]
     }
@@ -470,13 +470,14 @@ export default function AdminContent() {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                         {lessonForm.materials.map((mat, i) => (
                           <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, background: '#1E293B', padding: '8px 12px', borderRadius: 10 }}>
-                            <FileText size={16} color="#94A3B8" flexShrink={0} />
-                            <input 
-                              value={mat.title} 
+                            <FileText size={16} color="#94A3B8" style={{ flexShrink: 0 }} />
+                            <input
+                              value={mat.title}
                               onChange={e => {
-                                const newMat = [...lessonForm.materials];
-                                newMat[i].title = e.target.value;
-                                setLessonForm({ ...lessonForm, materials: newMat });
+                                const newMat = lessonForm.materials.map((m, idx) =>
+                                  idx === i ? { ...m, title: e.target.value } : m
+                                )
+                                setLessonForm({ ...lessonForm, materials: newMat })
                               }}
                               style={{ ...inp, padding: '4px 8px', background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 6, flex: 1, fontSize: '0.8125rem' }}
                             />
@@ -527,7 +528,8 @@ export default function AdminContent() {
                     {quizForm.image_url && (
                       <div style={{ position: 'relative', width: 'fit-content' }}>
                         <img src={quizForm.image_url} alt="Preview" style={{ height: 100, borderRadius: 12, border: '1px solid rgba(255,255,255,0.1)' }} />
-                        <button 
+                        <button
+                          type="button"
                           onClick={() => setQuizForm({ ...quizForm, image_url: '' })}
                           style={{ position: 'absolute', top: -10, right: -10, background: '#EF4444', color: 'white', border: 'none', borderRadius: '50%', width: 24, height: 24, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14 }}
                         >

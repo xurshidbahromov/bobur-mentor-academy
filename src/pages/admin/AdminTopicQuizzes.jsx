@@ -293,22 +293,24 @@ export default function AdminTopicQuizzes() {
   const [qModal, setQModal] = useState(false)
   const [editingQ, setEditingQ] = useState(null)
 
-  useEffect(() => { fetchSets() }, [])
-  useEffect(() => { if (selectedSet) fetchQuestions(selectedSet.id) }, [selectedSet])
-
   async function fetchSets() {
     setLoading(true)
-    const { data } = await supabase.from('topic_quiz_sets').select('*').order('order_index').order('created_at', { ascending: false })
-    setSets(data || [])
+    const { data, error } = await supabase.from('topic_quiz_sets').select('*').order('order_index').order('created_at', { ascending: false })
+    if (error) toast.error("To'plamlarni yuklashda xatolik")
+    else setSets(data || [])
     setLoading(false)
   }
 
   async function fetchQuestions(setId) {
     setLoading(true)
-    const { data } = await supabase.from('topic_quiz_questions').select('*').eq('set_id', setId).order('order_index').order('created_at')
-    setQuestions(data || [])
+    const { data, error } = await supabase.from('topic_quiz_questions').select('*').eq('set_id', setId).order('order_index').order('created_at')
+    if (error) toast.error('Savollarni yuklashda xatolik')
+    else setQuestions(data || [])
     setLoading(false)
   }
+
+  useEffect(() => { fetchSets() }, [])
+  useEffect(() => { if (selectedSet) fetchQuestions(selectedSet.id) }, [selectedSet])
 
   async function deleteSet(id) {
     if (!confirm("Bu to'plamni va barcha savollarini o'chirasizmi?")) return
@@ -385,7 +387,7 @@ export default function AdminTopicQuizzes() {
                 </div>
                 {/* Actions */}
                 <div style={{ display: 'flex', gap: 7, flexShrink: 0, flexWrap: 'wrap' }}>
-                  <button onClick={() => { setSelectedSet(set); setView('questions') }}
+                  <button onClick={() => { setSearch(''); setSelectedSet(set); setView('questions') }}
                     style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '8px 13px', borderRadius: 9, background: 'rgba(52,97,255,0.1)', border: '1px solid rgba(52,97,255,0.2)', color: '#60A5FA', fontWeight: 600, cursor: 'pointer', fontSize: '0.8rem' }}>
                     <HelpCircle size={14} /> Savollar
                     <ArrowRight size={13} />

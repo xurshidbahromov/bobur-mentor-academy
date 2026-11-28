@@ -236,10 +236,8 @@ export default function DtmCalculatorPage() {
 
   useEffect(() => {
     const storageKey = `dtm_free_used_${user?.id || 'guest'}`
-    if (localStorage.getItem(storageKey) === 'true') {
-      setHasUsedFree(true)
-    }
-  }, [user])
+    setHasUsedFree(Boolean(profile?.dtm_free_used) || localStorage.getItem(storageKey) === 'true')
+  }, [user?.id, profile?.dtm_free_used])
 
   const handleScoreInput = (v) => {
     if (v === '') {
@@ -319,56 +317,41 @@ export default function DtmCalculatorPage() {
       return
     }
 
-    const storageKey = `dtm_free_used_${user?.id || 'guest'}`
-    const alreadyUsed = localStorage.getItem(storageKey) === 'true'
-
-    if (!alreadyUsed) {
-      setIsCalculating(true)
-      try {
-        localStorage.setItem(storageKey, 'true')
-        setHasUsedFree(true)
-        setHasCalculated(true)
-        toast.success('Natijalar hisoblandi! ✨', {
-          description: `Sizning birinchi tekin hisob-kitobingiz amalga oshirildi. Kelgusi safar ${UNLOCK_COST} coin bo'ladi.`
-        })
-      } finally {
-        setIsCalculating(false)
-      }
-      return
-    }
-
-    if (userCoins < UNLOCK_COST) {
-      toast.error('Coinlar yetarli emas!', {
-        description: `DTM hisob-kitobini o'tkazish uchun sizda kamida ${UNLOCK_COST} coin bo'lishi kerak.`
-      })
+    if (!user) {
+      toast.error("Avval tizimga kiring!")
       return
     }
 
     setIsCalculating(true)
     try {
-      const newCoins = userCoins - UNLOCK_COST
-      // Optimistic Update
-      if (setProfile) {
-        setProfile(prev => ({ ...prev, coins: newCoins }))
+      const { data, error } = await supabase.rpc('use_dtm_calculator', { p_cost: UNLOCK_COST })
+      if (error) throw error
+
+      if (!data?.success) {
+        if (data?.error === 'insufficient_coins') {
+          toast.error('Coinlar yetarli emas!', {
+            description: `DTM hisob-kitobini o'tkazish uchun sizda kamida ${UNLOCK_COST} coin bo'lishi kerak.`
+          })
+        } else {
+          toast.error("Xatolik yuz berdi. Iltimos qaytadan urunib ko'ring.")
+        }
+        return
       }
 
-      // Persist in Supabase
-      const { error } = await supabase
-        .from('profiles')
-        .update({ coins: newCoins })
-        .eq('id', user.id)
-
-      if (error) throw error
+      const storageKey = `dtm_free_used_${user.id}`
+      localStorage.setItem(storageKey, 'true')
+      setHasUsedFree(true)
+      if (setProfile && typeof data.coins === 'number') {
+        setProfile((prev) => (prev ? { ...prev, coins: data.coins, dtm_free_used: true } : prev))
+      }
 
       setHasCalculated(true)
       toast.success('Natijalar hisoblandi! ✨', {
-        description: `${score} ball uchun barcha imkoniyatlar yuklandi.`
+        description: data.was_free
+          ? `Sizning birinchi tekin hisob-kitobingiz amalga oshirildi. Kelgusi safar ${UNLOCK_COST} coin bo'ladi.`
+          : `${score} ball uchun barcha imkoniyatlar yuklandi.`
       })
-    } catch (err) {
-      // Rollback
-      if (setProfile) {
-        setProfile(prev => ({ ...prev, coins: userCoins }))
-      }
+    } catch {
       toast.error("Xatolik yuz berdi. Iltimos qaytadan urunib ko'ring.")
     } finally {
       setIsCalculating(false)

@@ -365,7 +365,7 @@ export default function AboutPage() {
           </div>
 
           <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', position: 'relative', zIndex: 1 }}>
-            <Link to="/courses" style={{ textDecoration: 'none' }}>
+            <Link to="/dashboard" style={{ textDecoration: 'none' }}>
               <Button variant="secondary" size="lg" style={{ background: 'white', color: '#3461FF' }}>
                 Darslarni boshlash <ArrowRight size={18} />
               </Button>

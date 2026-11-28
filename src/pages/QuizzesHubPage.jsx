@@ -270,7 +270,7 @@ export default function QuizzesHubPage() {
                   )}
                   <span style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: 6 }}>
                     <span style={{ opacity: isActive ? 1 : 0.6, display: 'flex', alignItems: 'center' }}>
-                      {isActive ? tab.activeIcon : tab.icon}
+                      {tab.icon}
                     </span>
                     {tab.label}
                   </span>
@@ -300,7 +300,8 @@ export default function QuizzesHubPage() {
                 {activeTab === 'daily' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                     {dailyQuizzes.length > 0 ? dailyQuizzes.map(dQuiz => {
-                      const today = new Date().toISOString().split('T')[0]
+                      const uzNow = new Date(Date.now() + 5 * 60 * 60 * 1000)
+                      const today = uzNow.toISOString().split('T')[0]
                       const isToday = dQuiz.quiz_date === today
                       const attempt = attemptsMap[dQuiz.id] || null
                       return (
@@ -478,14 +479,7 @@ export default function QuizzesHubPage() {
                           )
                         })}
                       </div>
-                    ) : (
-                      <div style={{ padding: '60px 24px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', background: '#F8FAFC', borderRadius: 24, border: '1px dashed rgba(52,97,255,0.15)' }}>
-                        <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'rgba(52,97,255,0.05)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
-                          <BookOpen size={32} color="#3461FF" style={{ opacity: 0.5 }} />
-                        </div>
-                        <p style={{ margin: 0, fontWeight: 800, color: '#0F172A', fontSize: '1.125rem' }}>Hozircha mavzulashtirilgan testlar mavjud emas.</p>
-                      </div>
-                    )}
+                    ) : null}
 
                     {/* ── Standalone topic quiz sets ── */}
                     {topicSets.length > 0 && (

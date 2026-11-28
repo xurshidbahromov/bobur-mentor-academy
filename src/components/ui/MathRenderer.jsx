@@ -1,46 +1,61 @@
-import React from 'react';
-import katex from 'katex';
-import 'katex/dist/katex.min.css';
+import React, { useMemo } from 'react'
+import katex from 'katex'
+import 'katex/dist/katex.min.css'
 
-export default function MathRenderer({ math, block = false }) {
-  if (!math) return null;
-  const str = String(math);
+const MathRenderer = React.memo(function MathRenderer({ math, block = false }) {
+  const rendered = useMemo(() => {
+    if (!math) return null
+    const str = String(math)
+    if (!str.includes('$')) return { plain: true, text: str }
 
-  const hasMath = str.includes('$');
-  
-  if (!hasMath) {
-    return <span style={{ whiteSpace: 'pre-wrap' }}>{str}</span>;
+    const parts = str.split(/(\$\$[\s\S]*?\$\$|\$[\s\S]*?\$)/g)
+    return {
+      plain: false,
+      tokens: parts.map((part) => {
+        if (part.startsWith('$$') && part.endsWith('$$')) {
+          try {
+            return { type: 'html', html: katex.renderToString(part.slice(2, -2), { displayMode: true, throwOnError: false }) }
+          } catch {
+            return { type: 'error', text: part }
+          }
+        }
+        if (part.startsWith('$') && part.endsWith('$')) {
+          try {
+            return { type: 'html', html: katex.renderToString(part.slice(1, -1), { displayMode: false, throwOnError: false }) }
+          } catch {
+            return { type: 'error', text: part }
+          }
+        }
+        return { type: 'text', text: part }
+      }),
+    }
+  }, [math])
+
+  if (!rendered) return null
+  if (rendered.plain) {
+    return <span style={{ whiteSpace: 'pre-wrap' }}>{rendered.text}</span>
   }
 
-  const parts = str.split(/(\$\$[\s\S]*?\$\$|\$[\s\S]*?\$)/g);
-
   return (
-    <span style={{ 
-      fontSize: block ? '1.1em' : '1em',
-      lineHeight: '1.5',
-      whiteSpace: 'pre-wrap'
-    }} className="katex-wrapper">
-      {parts.map((part, i) => {
-        if (part.startsWith('$$') && part.endsWith('$$')) {
-          const formula = part.slice(2, -2);
-          try {
-            const html = katex.renderToString(formula, { displayMode: true, throwOnError: false });
-            return <span key={i} dangerouslySetInnerHTML={{ __html: html }} />;
-          } catch (e) {
-            return <span key={i} style={{ color: '#EF4444' }}>{part}</span>;
-          }
-        } else if (part.startsWith('$') && part.endsWith('$')) {
-          const formula = part.slice(1, -1);
-          try {
-            const html = katex.renderToString(formula, { displayMode: false, throwOnError: false });
-            return <span key={i} dangerouslySetInnerHTML={{ __html: html }} />;
-          } catch (e) {
-            return <span key={i} style={{ color: '#EF4444' }}>{part}</span>;
-          }
-        } else {
-          return <React.Fragment key={i}>{part}</React.Fragment>;
+    <span
+      style={{
+        fontSize: block ? '1.1em' : '1em',
+        lineHeight: '1.5',
+        whiteSpace: 'pre-wrap',
+      }}
+      className="katex-wrapper"
+    >
+      {rendered.tokens.map((tok, i) => {
+        if (tok.type === 'html') {
+          return <span key={i} dangerouslySetInnerHTML={{ __html: tok.html }} />
         }
+        if (tok.type === 'error') {
+          return <span key={i} style={{ color: '#EF4444' }}>{tok.text}</span>
+        }
+        return <React.Fragment key={i}>{tok.text}</React.Fragment>
       })}
     </span>
-  );
-}
+  )
+})
+
+export default MathRenderer

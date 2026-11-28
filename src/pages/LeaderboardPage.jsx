@@ -229,19 +229,9 @@ export default function LeaderboardPage() {
   const queryClient = useQueryClient()
   const [tab, setTab] = useState('daily') // 'daily' | 'rating' | 'streak'
 
-  // ── Real-time subscription ─────────────────────────
+  // ── Real-time subscription (daily quiz completions only; rating/streak use 30s polling to avoid global profile storms) ──
   useEffect(() => {
-    // Listen to profile rating/streak changes (rating & streak tabs)
-    const profileChannel = supabase.channel('leaderboard-profiles')
-      .on('postgres_changes', {
-        event: '*', schema: 'public', table: 'profiles'
-      }, () => {
-        queryClient.invalidateQueries({ queryKey: ['leaderboard', 'rating'] })
-        queryClient.invalidateQueries({ queryKey: ['leaderboard', 'streak'] })
-      })
-      .subscribe()
-
-    // Listen to daily quiz attempt changes (daily tab)
+    if (tab !== 'daily') return
     const attemptChannel = supabase.channel('leaderboard-attempts')
       .on('postgres_changes', {
         event: '*', schema: 'public', table: 'daily_quiz_attempts'
@@ -251,10 +241,9 @@ export default function LeaderboardPage() {
       .subscribe()
 
     return () => {
-      supabase.removeChannel(profileChannel)
       supabase.removeChannel(attemptChannel)
     }
-  }, [queryClient])
+  }, [queryClient, tab])
 
   const { data: leaders = [], isLoading: loading } = useQuery({
     queryKey: ['leaderboard', tab],
@@ -283,8 +272,8 @@ export default function LeaderboardPage() {
         if (aErr) throw aErr
         if (!rawAtts || rawAtts.length === 0) return []
 
-        // Filter valid attempts in JS
-        const validAtts = rawAtts.filter(a => a.score !== null && a.score !== undefined)
+        // Filter completed attempts only
+        const validAtts = rawAtts.filter(a => a.completed_at != null && a.score !== null && a.score !== undefined)
         if (validAtts.length === 0) return []
 
         // Manually fetch profiles

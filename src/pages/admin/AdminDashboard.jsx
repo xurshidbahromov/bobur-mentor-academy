@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Users, BookOpen, Video, Coins, Flame, TrendingUp, ArrowUpRight } from 'lucide-react'
+import { Users, BookOpen, Video, Coins, Flame, TrendingUp } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 
 export default function AdminDashboard() {
+  const navigate = useNavigate()
   const [stats, setStats] = useState(null)
   const [loading, setLoading] = useState(true)
-
-  const [timeframe, setTimeframe] = useState('weekly') // 'weekly', 'monthly', 'yearly'
+  const [timeframe, setTimeframe] = useState('weekly')
 
   useEffect(() => {
     async function fetchStats() {
@@ -31,14 +32,13 @@ export default function AdminDashboard() {
           <div key={i} style={{ background: '#1E293B', padding: 24, borderRadius: 24, border: '1px solid rgba(255,255,255,0.05)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 20 }}>
               <div className="skeleton-loader" style={{ width: 48, height: 48, borderRadius: 12, background: '#334155' }} />
-              <div className="skeleton-loader" style={{ width: 60, height: 24, borderRadius: 100, background: '#334155' }} />
             </div>
             <div className="skeleton-loader" style={{ height: 14, width: '60%', borderRadius: 6, marginBottom: 10, background: '#334155' }} />
             <div className="skeleton-loader" style={{ height: 32, width: '40%', borderRadius: 8, background: '#334155' }} />
           </div>
         ))}
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
+      <div className="admin-grid-2-1">
         <div style={{ background: '#1E293B', padding: 32, borderRadius: 24, border: '1px solid rgba(255,255,255,0.05)' }}>
           <div className="skeleton-loader" style={{ height: 24, width: 180, borderRadius: 8, marginBottom: 16, background: '#334155' }} />
           <div className="skeleton-loader" style={{ height: 48, width: 120, borderRadius: 10, marginBottom: 12, background: '#334155' }} />
@@ -49,11 +49,14 @@ export default function AdminDashboard() {
     </div>
   )
 
+  const totalCoins = stats?.total_coins_in_circulation ?? stats?.total_coins ?? 0
+  const totalRevenue = stats?.total_revenue ?? stats?.revenue?.total ?? 0
+
   const statCards = [
-    { label: 'Jami Foydalanuvchilar', value: stats?.total_users || 0, icon: Users, color: '#3461FF', trend: '+12%' },
-    { label: 'Jami Kurslar', value: stats?.total_courses || 0, icon: BookOpen, color: '#8B5CF6', trend: '+2' },
-    { label: 'Jami Darslar', value: stats?.total_lessons || 0, icon: Video, color: '#F59E0B', trend: '+5' },
-    { label: 'Muanovadagi Coinlar', value: stats?.total_coins_in_circulation || 0, icon: Coins, color: '#10B981', trend: '+850' },
+    { label: 'Jami Foydalanuvchilar', value: stats?.total_users || 0, icon: Users, color: '#3461FF' },
+    { label: 'Jami Kurslar', value: stats?.total_courses || 0, icon: BookOpen, color: '#8B5CF6' },
+    { label: 'Jami Darslar', value: stats?.total_lessons || 0, icon: Video, color: '#F59E0B' },
+    { label: 'Muomaladagi Coinlar', value: totalCoins, icon: Coins, color: '#10B981' },
   ]
 
   return (
@@ -70,7 +73,7 @@ export default function AdminDashboard() {
             key={card.label}
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.1 }}
+            transition={{ delay: i * 0.08 }}
             style={{
               background: '#1E293B',
               padding: '24px',
@@ -84,12 +87,9 @@ export default function AdminDashboard() {
               <div style={{ width: 48, height: 48, borderRadius: 12, background: `${card.color}15`, color: card.color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <card.icon size={24} />
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4, color: '#10B981', fontSize: '0.875rem', fontWeight: 700 }}>
-                {card.trend} <ArrowUpRight size={14} />
-              </div>
             </div>
             <h3 style={{ margin: '0 0 4px', fontSize: '0.875rem', color: '#94A3B8', fontWeight: 500 }}>{card.label}</h3>
-            <p style={{ margin: 0, fontSize: '1.75rem', fontWeight: 800 }}>{card.value.toLocaleString()}</p>
+            <p style={{ margin: 0, fontSize: '1.75rem', fontWeight: 800, color: '#FFFFFF' }}>{Number(card.value).toLocaleString()}</p>
           </motion.div>
         ))}
       </div>
@@ -99,18 +99,19 @@ export default function AdminDashboard() {
         <div className="admin-card" style={{ background: '#1E293B', padding: '32px', borderRadius: '32px', border: '1px solid rgba(255,255,255,0.05)', position: 'relative', minWidth: 0 }}>
           <div className="admin-header-row" style={{ marginBottom: '32px' }}>
             <div>
-              <h2 style={{ fontSize: '1.25rem', fontWeight: 800, margin: '0 0 4px' }}>Daromad Dinamikasi</h2>
+              <h2 style={{ fontSize: '1.25rem', fontWeight: 800, margin: '0 0 4px', color: '#FFFFFF' }}>Daromad Dinamikasi</h2>
               <p style={{ margin: 0, color: '#94A3B8', fontSize: '0.875rem' }}>Barcha kurslardan tushgan jami daromad</p>
             </div>
             <div style={{ display: 'flex', background: 'rgba(255,255,255,0.03)', padding: '4px', borderRadius: '12px', flexShrink: 0 }}>
               {['weekly', 'monthly', 'yearly'].map(t => (
                 <button
                   key={t}
+                  type="button"
                   onClick={() => setTimeframe(t)}
                   style={{
                     padding: '8px 16px', borderRadius: '10px', border: 'none', cursor: 'pointer',
                     background: timeframe === t ? '#3461FF' : 'transparent',
-                    color: timeframe === t ? 'white' : '#64748B',
+                    color: timeframe === t ? 'white' : '#94A3B8',
                     fontSize: '0.75rem', fontWeight: 700, transition: 'all 0.2s'
                   }}
                 >
@@ -120,29 +121,31 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          {/* Simple SVG Chart */}
+          {/* Bar Chart (explicit 100% column height so % bar heights resolve properly) */}
           <div className="admin-chart-container" style={{ height: '240px', width: '100%', position: 'relative', display: 'flex', alignItems: 'flex-end', gap: '8px', overflowX: 'auto', paddingBottom: '10px' }}>
             {(() => {
-              const data = stats?.[`revenue_${timeframe}`] || [];
-              const max = Math.max(...data.map(d => d.amount), 1000);
-              const totalInPeriod = data.reduce((sum, d) => sum + d.amount, 0);
-              
+              const data = stats?.[`revenue_${timeframe}`] || []
+              const max = Math.max(...data.map(d => d.amount), 1000)
+              const totalInPeriod = data.reduce((sum, d) => sum + d.amount, 0)
+
               return (
                 <>
                   {totalInPeriod === 0 && (
-                    <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748B', fontSize: '0.875rem', fontWeight: 600, zIndex: 10 }}>
+                    <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94A3B8', fontSize: '0.875rem', fontWeight: 600, zIndex: 10 }}>
                       Ushbu davrda daromad mavjud emas
                     </div>
                   )}
                   {data.map((item, i) => {
-                    const height = (item.amount / max) * 100;
+                    const height = Math.max(2, (item.amount / max) * 100)
                     return (
-                      <div key={i} style={{ flex: 1, minWidth: timeframe === 'monthly' ? '24px' : '0', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', zIndex: 1 }}>
-                        <div 
-                          title={`${item.amount.toLocaleString()} UZS`}
-                          style={{ width: '100%', height: `${height}%`, background: 'linear-gradient(to top, #3461FF, #8B5CF6)', borderRadius: '6px 6px 2px 2px', minHeight: '4px', opacity: totalInPeriod === 0 ? 0.2 : (0.8 + (height / 500)) }} 
-                        />
-                        <span style={{ fontSize: '10px', color: '#475569', fontWeight: 600, whiteSpace: 'nowrap' }}>{item.label}</span>
+                      <div key={i} style={{ flex: 1, height: '100%', minWidth: timeframe === 'monthly' ? '24px' : '0', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', gap: '8px', zIndex: 1 }}>
+                        <div style={{ flex: 1, width: '100%', display: 'flex', alignItems: 'flex-end' }}>
+                          <div
+                            title={`${item.amount.toLocaleString()} UZS`}
+                            style={{ width: '100%', height: `${height}%`, background: 'linear-gradient(to top, #3461FF, #8B5CF6)', borderRadius: '6px 6px 2px 2px', minHeight: '4px', opacity: totalInPeriod === 0 ? 0.2 : (0.8 + (height / 500)) }}
+                          />
+                        </div>
+                        <span style={{ fontSize: '10px', color: '#94A3B8', fontWeight: 600, whiteSpace: 'nowrap' }}>{item.label}</span>
                       </div>
                     )
                   })}
@@ -158,16 +161,22 @@ export default function AdminDashboard() {
               <TrendingUp size={24} />
             </div>
             <h3 style={{ margin: '0 0 4px', fontSize: '0.875rem', color: '#94A3B8', fontWeight: 500 }}>Jami Tushum</h3>
-            <p className="admin-stat-value" style={{ margin: 0, fontSize: '2rem', fontWeight: 800 }}>{stats?.total_revenue?.toLocaleString() || 0} UZS</p>
-            <div style={{ marginTop: '16px', display: 'flex', alignItems: 'center', gap: 6, color: '#10B981', fontSize: '0.8125rem', fontWeight: 700, flexWrap: 'wrap' }}>
-              <ArrowUpRight size={16} /> +24% o'tgan oyga nisbatan
-            </div>
+            <p className="admin-stat-value" style={{ margin: 0, fontSize: '2rem', fontWeight: 800, color: '#FFFFFF' }}>{Number(totalRevenue).toLocaleString()} UZS</p>
+            {stats?.revenue && (
+              <p style={{ margin: '12px 0 0', color: '#94A3B8', fontSize: '0.8125rem' }}>
+                Bugun: <strong style={{ color: '#10B981' }}>{Number(stats.revenue.today || 0).toLocaleString()} UZS</strong>
+              </p>
+            )}
           </div>
 
           <div style={{ background: 'linear-gradient(135deg, #3461FF, #8B5CF6)', padding: '32px', borderRadius: '32px', position: 'relative', overflow: 'hidden' }}>
-            <h3 style={{ margin: '0 0 8px', fontSize: '1.125rem', fontWeight: 800 }}>Tezkor Harakat</h3>
-            <p style={{ margin: '0 0 20px', color: 'rgba(255,255,255,0.8)', fontSize: '0.875rem' }}>Yangi kurs yoki dars qo'shish.</p>
-            <button style={{ background: 'white', color: '#3461FF', border: 'none', padding: '12px 24px', borderRadius: '14px', fontWeight: 800, cursor: 'pointer', fontSize: '0.875rem' }}>
+            <h3 style={{ margin: '0 0 8px', fontSize: '1.125rem', fontWeight: 800, color: '#FFFFFF' }}>Tezkor Harakat</h3>
+            <p style={{ margin: '0 0 20px', color: 'rgba(255,255,255,0.85)', fontSize: '0.875rem' }}>Yangi kurs yoki dars qo'shish.</p>
+            <button
+              type="button"
+              onClick={() => navigate('/admin/content')}
+              style={{ background: 'white', color: '#3461FF', border: 'none', padding: '12px 24px', borderRadius: '14px', fontWeight: 800, cursor: 'pointer', fontSize: '0.875rem' }}
+            >
               Boshlash
             </button>
           </div>
@@ -181,9 +190,9 @@ export default function AdminDashboard() {
             <div style={{ width: 40, height: 40, borderRadius: 12, background: 'rgba(245,158,11,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Flame color="#F59E0B" size={20} />
             </div>
-            <h2 style={{ fontSize: '1rem', fontWeight: 700, margin: 0 }}>Faol O'quvchilar</h2>
+            <h2 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: '#FFFFFF' }}>Faol O'quvchilar</h2>
           </div>
-          <p style={{ fontSize: '2.5rem', fontWeight: 800, margin: '0 0 8px' }}>{stats?.active_streaks || 0}</p>
+          <p style={{ fontSize: '2.5rem', fontWeight: 800, margin: '0 0 8px', color: '#FFFFFF' }}>{stats?.active_streaks || 0}</p>
           <p style={{ margin: 0, color: '#94A3B8', fontSize: '0.875rem', lineHeight: 1.5 }}>Hozirda kamida 1 kunlik olovga (streak) ega o'quvchilar soni.</p>
         </div>
       </div>
