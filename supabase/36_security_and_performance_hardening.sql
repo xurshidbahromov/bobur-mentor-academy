@@ -44,8 +44,9 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  -- Allow service_role, postgres/trigger/SECURITY DEFINER contexts, and admins
-  IF current_setting('role', true) IN ('service_role', 'postgres', 'supabase_admin')
+  -- Allow trusted SECURITY DEFINER RPCs, service_role, postgres, and admins
+  IF current_setting('app.allow_protected_profile_update', true) = 'true'
+     OR current_setting('role', true) IN ('service_role', 'postgres', 'supabase_admin')
      OR auth.uid() IS NULL
      OR public.is_admin() THEN
     RETURN NEW;
@@ -85,7 +86,7 @@ AS $$
 DECLARE
   v_uid UUID := auth.uid();
   v_today DATE := (NOW() AT TIME ZONE 'Asia/Tashkent')::DATE;
-  v_yesterday DATE := ((NOW() AT TIME ZONE 'Asia/Tashkent')::DATE - INTERVAL '1 day')::DATE;
+  v_yesterday DATE := ((NOW() AT TIME ZONE 'Asia/Tashkent')::DATE - 1);
   v_profile public.profiles;
   v_new_streak INTEGER;
   v_new_longest INTEGER;
@@ -99,11 +100,11 @@ BEGIN
     RAISE EXCEPTION 'Profile not found';
   END IF;
 
-  IF v_profile.last_visit_date = v_today::TEXT THEN
+  IF v_profile.last_visit_date = v_today THEN
     RETURN v_profile;
   END IF;
 
-  IF v_profile.last_visit_date = v_yesterday::TEXT THEN
+  IF v_profile.last_visit_date = v_yesterday THEN
     v_new_streak := COALESCE(v_profile.streak_count, 0) + 1;
   ELSE
     v_new_streak := 1;
@@ -111,10 +112,12 @@ BEGIN
 
   v_new_longest := GREATEST(v_new_streak, COALESCE(v_profile.longest_streak, 0));
 
+  PERFORM set_config('app.allow_protected_profile_update', 'true', true);
+
   UPDATE public.profiles
   SET streak_count = v_new_streak,
       longest_streak = v_new_longest,
-      last_visit_date = v_today::TEXT,
+      last_visit_date = v_today,
       updated_at = NOW()
   WHERE id = v_uid
   RETURNING * INTO v_profile;
@@ -131,7 +134,7 @@ SET search_path = public
 AS $$
 DECLARE
   v_uid UUID := auth.uid();
-  v_today TEXT := ((NOW() AT TIME ZONE 'Asia/Tashkent')::DATE)::TEXT;
+  v_today DATE := (NOW() AT TIME ZONE 'Asia/Tashkent')::DATE;
   v_profile public.profiles;
 BEGIN
   IF v_uid IS NULL THEN
@@ -146,6 +149,8 @@ BEGIN
   IF v_profile.last_claimed_date = v_today THEN
     RETURN jsonb_build_object('success', FALSE, 'error', 'already_claimed');
   END IF;
+
+  PERFORM set_config('app.allow_protected_profile_update', 'true', true);
 
   UPDATE public.profiles
   SET coins = COALESCE(coins, 0) + 1,
@@ -180,6 +185,8 @@ BEGIN
   IF NOT FOUND THEN
     RETURN jsonb_build_object('success', FALSE, 'error', 'Profile not found');
   END IF;
+
+  PERFORM set_config('app.allow_protected_profile_update', 'true', true);
 
   IF COALESCE(v_profile.dtm_free_used, FALSE) = FALSE THEN
     UPDATE public.profiles
@@ -217,6 +224,8 @@ BEGIN
   IF NOT public.is_admin() THEN
     RAISE EXCEPTION 'Unauthorized: admin only';
   END IF;
+
+  PERFORM set_config('app.allow_protected_profile_update', 'true', true);
 
   UPDATE public.profiles
   SET coins = GREATEST(0, COALESCE(coins, 0) + p_delta),
@@ -317,6 +326,8 @@ BEGIN
     RETURN FALSE;
   END IF;
 
+  PERFORM set_config('app.allow_protected_profile_update', 'true', true);
+
   UPDATE public.profiles
   SET coins = coins - p_fee,
       updated_at = NOW()
@@ -375,6 +386,8 @@ BEGIN
     RAISE EXCEPTION 'Coin yetarli emas';
   END IF;
 
+  PERFORM set_config('app.allow_protected_profile_update', 'true', true);
+
   UPDATE public.profiles
   SET coins = coins - v_coin_price,
       updated_at = NOW()
@@ -424,6 +437,8 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = p_referred_by_id) THEN
     RETURN FALSE;
   END IF;
+
+  PERFORM set_config('app.allow_protected_profile_update', 'true', true);
 
   UPDATE public.profiles
   SET referred_by = p_referred_by_id,
@@ -488,6 +503,8 @@ BEGIN
       time_taken_ms = GREATEST(COALESCE(p_time_ms, 0), 0),
       completed_at = NOW()
   WHERE id = p_attempt_id;
+
+  PERFORM set_config('app.allow_protected_profile_update', 'true', true);
 
   UPDATE public.profiles
   SET rating_score = COALESCE(rating_score, 0) + v_safe_score,
@@ -599,7 +616,7 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_today_uz TEXT := ((NOW() AT TIME ZONE 'Asia/Tashkent')::DATE)::TEXT;
+  v_today_uz DATE := (NOW() AT TIME ZONE 'Asia/Tashkent')::DATE;
 BEGIN
   RETURN QUERY
   SELECT p.id, p.full_name, p.telegram_id
@@ -640,6 +657,8 @@ DROP POLICY IF EXISTS "Admins can upload quiz images" ON storage.objects;
 DROP POLICY IF EXISTS "Admins can delete quiz images" ON storage.objects;
 DROP POLICY IF EXISTS "Authenticated users can upload quiz images" ON storage.objects;
 DROP POLICY IF EXISTS "Authenticated users can delete quiz images" ON storage.objects;
+DROP POLICY IF EXISTS "Admins only upload quiz images" ON storage.objects;
+DROP POLICY IF EXISTS "Admins only delete quiz images" ON storage.objects;
 
 CREATE POLICY "Admins only upload quiz images"
   ON storage.objects FOR INSERT TO authenticated
@@ -651,6 +670,8 @@ CREATE POLICY "Admins only delete quiz images"
 
 DROP POLICY IF EXISTS "Authenticated users can upload lesson materials" ON storage.objects;
 DROP POLICY IF EXISTS "Authenticated users can delete lesson materials" ON storage.objects;
+DROP POLICY IF EXISTS "Admins only upload lesson materials" ON storage.objects;
+DROP POLICY IF EXISTS "Admins only delete lesson materials" ON storage.objects;
 
 CREATE POLICY "Admins only upload lesson materials"
   ON storage.objects FOR INSERT TO authenticated
